@@ -8,6 +8,16 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-11-29
+
+### Added
+
+- Single-line raw HTML `<img>` tags with folder-relative `src` are rendered (as in many translated documentation repos). Only `src`, `alt`, `title`, and `width` are kept; `width` accepts positive integers with optional `px` or `%`.
+
+### Fixed
+
+- Mermaid flowcharts on one page no longer reuse the same SVG marker `id` for every diagram.
+
 ## [1.3.2] - 2026-11-28
 
 ### Fixed
@@ -132,7 +142,9 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...HEAD
+[1.3.3]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.2...v1.3.3
+[1.3.2]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.2.5...v1.3.0
 [1.2.5]: https://github.com/ichylinux/markdown-folder-viewer/compare/f8aea36...v1.2.5

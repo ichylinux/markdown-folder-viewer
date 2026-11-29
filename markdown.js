@@ -38,12 +38,55 @@
       return v && HAS_SCHEME.test(v) && !SAFE_SCHEME.test(v) ? '' : v;
   };
 
-  // Same-folder relative path only: a scheme or a leading slash (including
-  // //host) would reach the network or the filesystem root.
+  // Relative paths only: reject explicit schemes and leading / or \ (including
+  // //host). Parent segments (..) are allowed here; the browser resolves them.
+  const AMP_ENTITY = /^(?:&amp;|&#0*38;|&#x0*26;)$/i;
+  const decodeAmp = v => v.replace(/&(?:amp|#0*38|#x0*26);/gi, '&');
+
+  const hasDisallowedEntity = v => {
+      for (const m of v.matchAll(/&(?:#x?[0-9a-f]+|[a-z]{1,32});/gi)) {
+          if (!AMP_ENTITY.test(m[0])) return true;
+      }
+      return false;
+  };
+
   const safeSrc = u => {
       const v = stripControl(u);
-      return !v || HAS_SCHEME.test(v) || /^[\\/]/.test(v) ? '' : v;
+      return !v || HAS_SCHEME.test(v) || /^[\\/]/.test(v) || hasDisallowedEntity(v) ? '' : v;
   };
+
+  const normalizeImgWidth = w => {
+      const v = String(w).trim();
+      return /^(?:[1-9]\d{0,3})(?:px|%)?$/i.test(v) ? v : '';
+  };
+
+  // DoS cap on how much of a long <img> tag line is scanned for attributes; tags
+  // longer than this are not rendered as images (the line stays visible as text).
+  const RAW_IMG_ATTR_SCAN_MAX = 4096;
+
+  // Single-line <img> only (multi-line tags stay escaped text). Folder-relative
+  // src, as in translated docs. Whitelisted attributes are re-emitted here and
+  // checked again in sanitize().
+  const RAW_IMG = /^\s*<img\s+([^>]+)>\s*$/i;
+  const RAW_IMG_ATTRS = new Set(['src', 'alt', 'title', 'width']);
+
+  function rawImgHtml(line) {
+      const m = String(line).match(RAW_IMG);
+      if (!m) return null;
+      const attrRe = /([a-z][\w-]{0,64})\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      const attrs = {};
+      for (const am of m[1].slice(0, RAW_IMG_ATTR_SCAN_MAX).matchAll(attrRe)) {
+          const name = am[1].toLowerCase();
+          if (RAW_IMG_ATTRS.has(name)) attrs[name] = am[2] ?? am[3];
+      }
+      const src = safeSrc(attrs.src || '');
+      if (!src) return null;
+      let html = `<img src="${esc(decodeAmp(src))}" alt="${esc(attrs.alt ?? '')}"`;
+      if (attrs.title !== undefined) html += ` title="${esc(attrs.title)}"`;
+      const width = normalizeImgWidth(attrs.width || '');
+      if (width) html += ` width="${esc(width)}"`;
+      return html + '>';
+  }
 
   const inline = (s) => {
       const stash = [];
@@ -54,6 +97,7 @@
       out = out.replace(/!\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) => {
           const src = safeSrc(url);
           const attr = title ? ` title="${title}"` : '';
+          // url was escaped with the rest of the line in esc() above; do not esc() again.
           if (src) return keep(`<img alt="${alt}" src="${src}"${attr}>`);
           // Nothing is loaded for images outside the folder; an http(s) image
           // stays reachable as a normal link instead of becoming a beacon.
@@ -110,8 +154,9 @@
     const DETAILS_OPEN = /^\s*<details(\s+open)?\s*>\s*$/i;
     const DETAILS_CLOSE = /^\s*<\/details>\s*$/i;
     const isDetails = l => DETAILS_OPEN.test(l) || DETAILS_CLOSE.test(l);
+    const isRawImgLine = l => RAW_IMG.test(l);
     const isBlockStart = k => isFence(lines[k]) || isAtx(lines[k]) || isHr(lines[k]) || isDetails(lines[k]) || /^\s*<!--/.test(lines[k])
-        || isQuote(lines[k]) || isList(lines[k])
+        || isQuote(lines[k]) || isList(lines[k]) || isRawImgLine(lines[k])
         || isTableStart(lines[k], lines[k + 1]) || isSetext(lines[k], lines[k + 1]);
 
     while (i < lines.length) {
@@ -124,6 +169,9 @@
           i++;
           continue;
       }
+
+      const imgBlock = rawImgHtml(l);
+      if (imgBlock) { out += imgBlock; i++; continue; }
 
       // <details> / <summary> blocks: the tags are recognised here and re-emitted
       // as fixed markup; everything inside is still rendered as escaped Markdown.
@@ -277,7 +325,7 @@
   // on a safe link scheme.
   const ALLOWED_ATTRS = new Map([
       ['A', new Set(['href', 'title'])],
-      ['IMG', new Set(['src', 'alt', 'title'])],
+      ['IMG', new Set(['src', 'alt', 'title', 'width'])],
       ['CODE', new Set(['class'])],
       ['DIV', new Set(['class', 'data-mermaid'])],
       ['DETAILS', new Set(['open'])],
@@ -290,6 +338,10 @@
       if (!allowed || !allowed.has(name) || /^on/.test(name)) return false;
       if (name === 'href') return !!value && safeHref(value) === value;
       if (name === 'src') return !!value && safeSrc(value) === value;
+      if (name === 'width' && tag === 'IMG') {
+          const norm = normalizeImgWidth(value);
+          return !!norm && norm === value;
+      }
       if (name === 'id') return /^[\p{L}\p{N}_-]+$/u.test(value);
       if (name === 'class') {
           return tag === 'CODE' ? /^language-[a-z0-9_+-]+$/i.test(value) : value === 'mermaid-source';

@@ -50,6 +50,9 @@
           if (!ok) problems.push('unexpected class: ' + value);
         } else if (name === 'data-mermaid') {
           if (tag !== 'DIV' || value !== '1') problems.push('unexpected data-mermaid on ' + tag);
+        } else if (name === 'width') {
+          const w = String(value).trim();
+          if (tag !== 'IMG' || !/^(?:[1-9]\d{0,3})(?:px|%)?$/i.test(w) || w !== value.trim()) problems.push('unexpected width: ' + value);
         } else if (!['alt', 'title', 'open'].includes(name)) {
           problems.push('unexpected attribute ' + name + ' on ' + tag);
         }
@@ -92,6 +95,12 @@
     { kind: 'render', name: 'render:relative-link', src: '[a](sub/x.md)', must: [/href="sub\/x\.md"/] },
     { kind: 'render', name: 'render:relative-image', src: '![i](img/a.png)', must: [/<img alt="i" src="img\/a\.png">/] },
     { kind: 'render', name: 'render:parent-relative-image', src: '![i](../x.png)', must: [/<img alt="i" src="\.\.\/x\.png">/] },
+    { kind: 'render', name: 'render:raw-html-image', src: '<img width="480px" alt="Diagram" src="../images/x.svg">', must: [/<img src="\.\.\/images\/x\.svg" alt="Diagram" width="480px">/], mustNot: [/onerror/i] },
+    { kind: 'render', name: 'render:raw-html-remote-image', src: '<img alt="x" src="https://evil.example/p.png">', mustNot: [/<img/i] },
+    { kind: 'render', name: 'render:raw-html-entity-scheme', src: '<img alt="x" src="https&#58;//evil.example/p.png">', mustNot: [/<img/i] },
+    { kind: 'render', name: 'render:raw-html-entity-protocol-relative', src: '<img alt="x" src="&#47;/evil.example/x.png">', mustNot: [/<img/i] },
+    { kind: 'render', name: 'render:raw-html-empty-alt', src: '<img alt="" src="a.png">', must: [/<img src="a\.png" alt="">/] },
+    { kind: 'render', name: 'render:raw-html-width-em-rejected', src: '<img width="20em" alt="x" src="a.png">', must: [/<img src="a\.png" alt="x">/], mustNot: [/width=/] },
     { kind: 'render', name: 'render:heading-id', src: '# <b>x</b>', must: [/<h1 id="x">/] },
 
     // --- raw self-check: proves the harness notices execution at all ---
@@ -136,6 +145,10 @@
     { kind: 'sanitize', name: 'sanitize:marquee', html: `<marquee onstart="${P}(${self})">x</marquee>`, mustNot: [/<marquee/i, /onstart/i] },
     { kind: 'sanitize', name: 'sanitize:isindex', html: '<isindex action="javascript:alert(1)" type=image>', mustNot: [/<isindex/i] },
     { kind: 'sanitize', name: 'sanitize:keep-link-and-image', html: '<a href="sub/x.md" title="t">a</a><img src="img/a.png" alt="i" title="t">', must: [/href="sub\/x\.md"/, /src="img\/a\.png"/] },
+    { kind: 'sanitize', name: 'sanitize:img-width', html: '<img src="a.png" width="480px" alt="a">', must: [/width="480px"/, /src="a\.png"/] },
+    { kind: 'sanitize', name: 'sanitize:img-width-trimmed', html: '<img src="a.png" width=" 480px " alt="a">', must: [/src="a\.png"/], mustNot: [/width=/] },
+    { kind: 'sanitize', name: 'sanitize:img-width-em', html: '<img src="a.png" width="2em" alt="a">', must: [/src="a\.png"/], mustNot: [/width=/] },
+    { kind: 'sanitize', name: 'sanitize:img-width-javascript', html: '<img src="a.png" width="javascript:alert(1)" alt="a">', must: [/src="a\.png"/], mustNot: [/width=/] },
   ];
 
   const results = [];

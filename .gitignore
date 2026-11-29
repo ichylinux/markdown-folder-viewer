@@ -20,3 +20,6 @@ Thumbs.db
 
 # Build output
 dist/
+
+# Local scratch (reviews, notes)
+tmp/

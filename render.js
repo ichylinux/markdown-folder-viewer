@@ -23,7 +23,10 @@ window.MfvRender = (() => {
     article.insertBefore(box, article.firstChild);
   }
 
+  let mermaidMarkerSeq = 0;
+
   function renderMermaid(article) {
+    mermaidMarkerSeq = 0;
     for (const node of article.querySelectorAll('[data-mermaid="1"]')) {
       const svg = renderFlowchart(node.textContent);
       if (!svg) continue; // leave the source visible when unsupported
@@ -73,7 +76,8 @@ window.MfvRender = (() => {
 
     const defs = document.createElementNS(ns, 'defs');
     const marker = document.createElementNS(ns, 'marker');
-    marker.setAttribute('id', 'mermaid-arrow');
+    const markerId = 'mermaid-arrow-' + (++mermaidMarkerSeq);
+    marker.setAttribute('id', markerId);
     marker.setAttribute('markerWidth', '8');
     marker.setAttribute('markerHeight', '8');
     marker.setAttribute('refX', '7');
@@ -103,7 +107,7 @@ window.MfvRender = (() => {
       line.setAttribute('y2', lr ? pos[b].y : pos[b].y - 18);
       line.setAttribute('stroke', 'currentColor');
       line.setAttribute('stroke-width', '1.5');
-      line.setAttribute('marker-end', 'url(#mermaid-arrow)');
+      line.setAttribute('marker-end', `url(#${markerId})`);
       svg.appendChild(line);
     }
 

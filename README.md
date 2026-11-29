@@ -90,7 +90,7 @@ used in the README on GitHub (baked into the image, not added by CSS).
 
 ## Notes / limitations
 - The extension has no host permissions and makes no network requests. Markdown rendering and sanitization are implemented locally in `markdown.js`.
-- To keep the package self-contained and offline, the Markdown parser is a lightweight built-in renderer rather than the full CommonMark specification. It supports headings (ATX and setext), paragraphs, emphasis, strikethrough (`~~text~~`), inline code, fenced code blocks, links, images, blockquotes, lists, horizontal rules, and basic pipe tables. List items can span several indented lines and contain nested lists, and ordered lists keep their start number. Raw HTML in source files is escaped rather than rendered, with two exceptions: `<details>` / `<summary>` blocks (including `<details open>`) become collapsible sections, and HTML comments are hidden.
+- To keep the package self-contained and offline, the Markdown parser is a lightweight built-in renderer rather than the full CommonMark specification. It supports headings (ATX and setext), paragraphs, emphasis, strikethrough (`~~text~~`), inline code, fenced code blocks, links, images, blockquotes, lists, horizontal rules, and basic pipe tables. List items can span several indented lines and contain nested lists, and ordered lists keep their start number. Raw HTML in source files is escaped rather than rendered, with three exceptions: `<details>` / `<summary>` blocks (including `<details open>`) become collapsible sections, HTML comments are hidden, and a **single-line** `<img …>` tag on its own line is rendered when its `src` is folder-relative. Multi-line `<img>` tags, an `<img>` inside a paragraph, or attribute values that contain `>` are shown as plain text. Only `src`, `alt`, `title`, and `width` are kept (`loading` and other attributes are dropped). `width` must be a positive integer from 1–9999 with an optional `px` or `%` suffix (`em` and `rem` are ignored because HTML `width` does not treat them as CSS would).
 - The Mermaid renderer currently supports simple `flowchart` / `graph` diagrams with `TD`, `TB`, `LR`, `RL`, and `BT` direction and basic node/edge syntax. It is not the full Mermaid engine; advanced Mermaid syntax is shown as source code instead of being rendered.
 - Folder handles are saved in IndexedDB. After a browser restart Chrome usually needs permission again; the viewer offers a **Grant access** button so you do not have to re-pick the folder. If that fails, open a file from the folder in Chrome again.
 - Folders start collapsed and are scanned lazily: the initial load reads only the top level, and expanding a folder scans just that folder's direct children. Opening a relative link to a file in an unopened folder still works. The file counter reflects the levels loaded so far.
@@ -113,9 +113,13 @@ URLs use an allowlist rather than a deny list. Links may be relative or use
 `http:`, `https:`, `mailto:` or `tel:`; `javascript:`, `vbscript:`, `data:`,
 `file:`, `blob:`, `filesystem:`, `chrome:` and `chrome-extension:` are dropped.
 Control characters are stripped from URLs before the check, since browsers
-ignore them when parsing. Images may only be folder-relative, so opening a file
-never fetches anything from the network: an image with an absolute URL is shown
-as an ordinary link, and nothing leaves the device until the reader clicks it.
+ignore them when parsing. Images may only be folder-relative (including `..`
+segments; the browser resolves them), so opening a file never fetches anything
+from the network: an image with an absolute URL is shown as an ordinary link,
+and nothing leaves the device until the reader clicks it. Raw single-line
+`<img>` tags follow the same `src` rules as Markdown images. Only `&amp;`,
+`&#38;`, and `&#x26;` character references in `src` are allowed (decoded to `&`);
+other HTML character references are rejected at render time.
 External links use `rel="noopener noreferrer"`.
 
 The extension has no host permissions and makes no network requests of its own;

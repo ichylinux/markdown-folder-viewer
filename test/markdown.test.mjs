@@ -44,6 +44,59 @@ test('html in the source is escaped, never emitted as markup', () => {
   assert.match(out, /&lt;script&gt;/);
 });
 
+test('single-line raw img with a folder-relative src is rendered', () => {
+  const out = html('<img width="480px" alt="Diagram" src="../images/amdahls-law.svg">');
+  assert.match(out, /<img src="\.\.\/images\/amdahls-law\.svg" alt="Diagram" width="480px">/);
+});
+
+test('single-line raw img with an unsafe src is escaped', () => {
+  assert.doesNotMatch(html('<img alt="x" src="https://evil.example/p.png">'), /<img/i);
+  assert.doesNotMatch(html('<img alt="x" src="/etc/passwd">'), /<img/i);
+});
+
+test('single-line raw img does not decode entity smuggling in src', () => {
+  assert.doesNotMatch(html('<img alt="x" src="https&#58;//evil.example/p.png">'), /<img/i);
+  assert.doesNotMatch(html('<img alt="x" src="&#47;/evil.example/x.png">'), /<img/i);
+});
+
+test('single-line raw img keeps empty alt for decorative images', () => {
+  assert.match(html('<img alt="" src="a.png">'), /<img src="a\.png" alt="">/);
+});
+
+test('single-line raw img without alt emits empty alt', () => {
+  assert.match(html('<img src="a.png">'), /<img src="a\.png" alt="">/);
+});
+
+test('raw img src may contain amp entities in query strings', () => {
+  assert.match(
+    html('<img alt="x" src="a.png?x=1&amp;y=2">'),
+    /<img src="a\.png\?x=1&amp;y=2" alt="x">/,
+  );
+  assert.match(html('<img alt="i" src="img/a&amp;b.png">'), /<img src="img\/a&amp;b\.png" alt="i">/);
+});
+
+test('markdown image src keeps a literal ampersand (no double escaping)', () => {
+  assert.match(html('![i](img/a&b.png)'), /<img alt="i" src="img\/a&amp;b\.png">/);
+  assert.match(html('[l](img/a&b.md)'), /href="img\/a&amp;b\.md"/);
+});
+
+test('raw img line parsing scales roughly linearly', () => {
+  const short = '<img ' + 'a'.repeat(2_000) + '>';
+  const long = '<img ' + 'a'.repeat(20_000) + '>';
+  for (let k = 0; k < 3; k++) render(short);
+  const times = [];
+  for (let k = 0; k < 3; k++) {
+    const t0 = performance.now();
+    render(long);
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const longMs = times[1];
+  assert.doesNotMatch(render(short).html, /<img/i);
+  assert.doesNotMatch(render(long).html, /<img/i);
+  assert.ok(longMs < 250, `long probe ${longMs.toFixed(1)}ms`);
+});
+
 test('script-capable url schemes are dropped at render time', () => {
   const out = html('[x](javascript:alert) and ![y](data:image/png;base64,AA)');
   assert.doesNotMatch(out, /href=/);
