@@ -7,13 +7,14 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-  // Emphasis is only ever applied to plain text, never to generated markup,
-  // so underscores/asterisks inside URLs, code spans and link targets survive.
+  // Emphasis runs on plain text only, after code spans and link targets are
+  // stashed. A "_" between ASCII letters or digits is part of an identifier,
+  // not italic, so snake_case paths stay intact.
   const emph = s => s
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/__([^_]+)__/g, '<strong>$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-      .replace(/_([^_]+)_/g, '<em>$1</em>')
+      .replace(/(?<![A-Za-z0-9_])_(?!_)([^_]+?)_(?![A-Za-z0-9_])/g, '<em>$1</em>')
       .replace(/~~([^~]+)~~/g, '<del>$1</del>');
 
   // URL policy. Markdown can come from an untrusted folder (a cloned
