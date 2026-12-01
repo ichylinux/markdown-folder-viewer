@@ -8,6 +8,12 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-01
+
+### Fixed
+
+- Underscores inside identifiers such as `snake_case` are no longer treated as italic emphasis in plain text.
+
 ## [1.3.3] - 2026-11-29
 
 ### Added
@@ -142,7 +148,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...HEAD
+[1.3.4]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.0...v1.3.1
