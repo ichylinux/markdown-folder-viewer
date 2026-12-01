@@ -27,6 +27,21 @@ test('underscores inside inline code are preserved', () => {
   assert.equal(out, '<p>run <code>my_var_name</code> now</p>');
 });
 
+test('underscores inside plain-text identifiers stay visible', () => {
+  const src = '- 場所: app/controllers/shipments_controller.rb:23 / app/models/shipping_calendar.rb:72, 86, 246-262, 268';
+  assert.equal(
+    html(src),
+    '<ul><li>場所: app/controllers/shipments_controller.rb:23 / app/models/shipping_calendar.rb:72, 86, 246-262, 268</li></ul>',
+  );
+  assert.equal(html('see my_file_name.txt'), '<p>see my_file_name.txt</p>');
+});
+
+test('underscore emphasis still applies outside identifiers', () => {
+  assert.equal(html('this is _italic_ text'), '<p>this is <em>italic</em> text</p>');
+  assert.equal(html('これは_強調_です'), '<p>これは<em>強調</em>です</p>');
+  assert.equal(html('(see _this_)'), '<p>(see <em>this</em>)</p>');
+});
+
 test('emphasis inside link text still works', () => {
   const out = html('[**bold** text](https://e.com/a_b)');
   assert.match(out, /<a href="https:\/\/e\.com\/a_b"><strong>bold<\/strong> text<\/a>/);
