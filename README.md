@@ -56,6 +56,8 @@ Chrome reveals only a picked folder's name, not its location, so the pane takes 
 
 Drag the border between the pane and the document to resize the pane (or focus it and use the arrow keys); double-click the border to restore the default width. The width is remembered across navigations.
 
+With the document focused, the arrow keys, Page Up/Down, Space, and Home/End scroll the reader. A pointer click on a file moves focus there; opening a file from the keyboard leaves focus on the tree.
+
 ### Toolbar popup
 **Open viewer** opens a start page that lists saved folders (and the last used folder) and explains how to open a Markdown file. It deliberately offers no folder picker: Chrome never reveals the location of a folder picked there, so the folder could neither be saved with its path nor open files as `file://` pages. To add a folder, open a Markdown file from it in Chrome once; it is recorded automatically after that.
 
@@ -68,10 +70,11 @@ npm run package       # build dist/markdown-folder-viewer-<version>.zip for the 
 npm run verify-package  # fail if that ZIP no longer matches the working tree
 ```
 `npm test` runs the dependency-free Markdown tests under `node --test` and then
-`test/dom/sanitize.html` and `test/dom/page.html` in headless Chrome. Together
-they cover the security-critical `sanitize()` path (raw HTML, mutation-XSS
-vectors, URL policy, attribute policy) and the file:// content script end to end
-(escaped HTML, external link hardening, sidebar iframe nonce).
+`test/dom/sanitize.html`, `test/dom/page.html`, and `test/dom/focus.html` in
+headless Chrome. Together they cover the security-critical `sanitize()` path
+(raw HTML, mutation-XSS vectors, URL policy, attribute policy), the file://
+content script end to end (escaped HTML, external link hardening, sidebar
+iframe nonce), and keyboard focus on the reading surface.
 The browser half needs a real DOM, so it cannot run under `node --test`; it is
 skipped with a notice when no Chrome/Chromium is installed. Set
 `CHROME=/path/to/chrome` to point at a specific binary, or `REQUIRE_DOM=1` to

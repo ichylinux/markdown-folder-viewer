@@ -252,6 +252,13 @@ input[type=search] {
   line-height: 1.8;
 }
 
+/* Programmatic focus only (tabindex -1). The ring is suppressed on purpose;
+   the surface is named for assistive tech instead. */
+.reader:focus,
+.markdown-body:focus {
+  outline: none;
+}
+
 .markdown-body pre {
   line-height: 1.5;
 }

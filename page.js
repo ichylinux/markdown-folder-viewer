@@ -50,6 +50,7 @@
   // Reloading (or going back) returns to where the reader was, which wins
   // over the fragment's position.
   MfvRender.scrollKeeper(article).track('mfv-scroll:' + location.href.split('#')[0], article, reload);
+  MfvRender.focusReadingSurface(article);
 
   // Only from the pane we created, and only for a file:// URL. The viewer
   // builds those URLs from handles inside the opened folder.

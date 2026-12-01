@@ -2,7 +2,8 @@
   const $ = id => document.getElementById(id);
   const { save: saveHandle, load: loadHandle, permission } = MfvHandles;
   const { makeToc, renderMermaid } = MfvRender;
-  const scrollKeeper = MfvRender.scrollKeeper(document.querySelector('.reader'));
+  const reader = document.querySelector('.reader');
+  const scrollKeeper = MfvRender.scrollKeeper(reader);
   let restoreScroll = MfvRender.isReload(); // only the first file shown after a reload
   const channel = new BroadcastChannel('markdown-folder-viewer');
 
@@ -318,7 +319,8 @@
     b.title = path;
     b.innerHTML = '<span class="fileicon" aria-hidden="true">📄</span><span class="filename"></span>';
     b.querySelector('.filename').textContent = name;
-    b.addEventListener('click', () => openFile(path));
+    // detail is 0 for Enter/Space, so keyboard walks the tree without a Shift+Tab back.
+    b.addEventListener('click', (e) => openFile(path, { pointer: e.detail > 0 }));
     return b;
   }
 
@@ -448,7 +450,7 @@
     else history.replaceState(null, '', url);
   }
 
-  async function openFile(path, { push = true, restore = false } = {}) {
+  async function openFile(path, { push = true, restore = false, pointer = true } = {}) {
     const handle = await fileHandleFor(path);
     if (!handle) return;
     if (embedded) {
@@ -482,6 +484,7 @@
       updateActive();
       scrollKeeper.track('mfv-scroll:' + path, article, restore || restoreScroll);
       restoreScroll = false;
+      MfvRender.focusReadingSurface(reader, { from: '#tree, #saved', pointer });
     } catch (e) {
       showError('Could not read file: ' + e.message);
     }

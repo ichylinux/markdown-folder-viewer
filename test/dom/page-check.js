@@ -23,6 +23,8 @@
     if (article.querySelector('img[src^="http"]')) problems.push('remote image src kept');
     if (!article.querySelector('img[src="sub/pic.png"]')) problems.push('folder-relative image lost');
     if (!article.querySelector('a[href="sub/other.md"]')) problems.push('relative link lost');
+    if (document.activeElement !== article) problems.push('reading surface is not focused');
+    if (article.tabIndex !== -1) problems.push('reading surface tabIndex: ' + article.tabIndex);
   }
 
   const resizer = document.querySelector('.mfv-resizer');

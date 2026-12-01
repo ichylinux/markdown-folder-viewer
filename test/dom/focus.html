@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>focus</title>
+<link rel="stylesheet" href="../../style.css">
+<script src="../../render.js"></script>
+</head>
+<body>
+<div id="tree"><button id="file" type="button">a.md</button></div>
+<div id="saved"><button id="saved-file" type="button">saved.md</button></div>
+<input id="search" type="search">
+<div id="scroller" class="reader" style="overflow:auto;height:120px">
+  <article id="document" class="markdown-body" style="height:800px">Markdown</article>
+</div>
+<script>
+const problems = (name, list) => ({ name, problems: list });
+const scroller = document.getElementById('scroller');
+const search = document.getElementById('search');
+const file = document.getElementById('file');
+const savedFile = document.getElementById('saved-file');
+const pane = '#tree, #saved';
+const cases = [];
+
+scroller.scrollTop = 40;
+const idle = [];
+MfvRender.focusReadingSurface(scroller);
+if (document.activeElement !== scroller) idle.push('reading surface is not focused');
+if (scroller.scrollTop !== 40) idle.push('focus moved the scroller: ' + scroller.scrollTop);
+if (scroller.tabIndex !== -1) idle.push('tabIndex: ' + scroller.tabIndex);
+cases.push(problems('focus:idle', idle));
+
+search.focus();
+const kept = [];
+MfvRender.focusReadingSurface(scroller);
+if (document.activeElement !== search) kept.push('search focus was taken');
+cases.push(problems('focus:keep-search', kept));
+
+file.focus();
+const tree = [];
+MfvRender.focusReadingSurface(scroller, { from: pane });
+if (document.activeElement !== scroller) tree.push('file click did not focus the reading surface');
+cases.push(problems('focus:from-tree', tree));
+
+savedFile.focus();
+const saved = [];
+MfvRender.focusReadingSurface(scroller, { from: pane });
+if (document.activeElement !== scroller) saved.push('saved click did not focus the reading surface');
+cases.push(problems('focus:from-saved', saved));
+
+file.focus();
+const keys = [];
+MfvRender.focusReadingSurface(scroller, { from: pane, pointer: false });
+if (document.activeElement !== file) keys.push('keyboard activation moved focus');
+cases.push(problems('focus:keyboard-stays', keys));
+
+file.blur();
+const style = [];
+MfvRender.focusReadingSurface(scroller);
+if (document.activeElement !== scroller) style.push('reading surface is not focused');
+const outline = getComputedStyle(scroller).outlineStyle;
+if (outline !== 'none') style.push('outline: ' + outline);
+if (!scroller.getAttribute('aria-label')) style.push('aria-label missing');
+cases.push(problems('focus:style', style));
+
+search.focus();
+scroller.hidden = true;
+const hidden = [];
+MfvRender.focusReadingSurface(scroller);
+if (document.activeElement !== search) hidden.push('hidden scroller took focus');
+cases.push(problems('focus:hidden', hidden));
+
+scroller.hidden = false;
+scroller.style.display = 'none';
+search.focus();
+const cssHidden = [];
+MfvRender.focusReadingSurface(scroller);
+if (document.activeElement !== search) cssHidden.push('css-hidden scroller took focus');
+cases.push(problems('focus:css-hidden', cssHidden));
+
+const out = document.createElement('pre');
+out.id = 'result';
+out.textContent = JSON.stringify({ cases });
+document.body.appendChild(out);
+</script>
+</body>
+</html>

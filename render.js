@@ -247,6 +247,26 @@ window.MfvRender = (() => {
     return { track };
   }
 
+  // Arrow, Page, Space, Home, and End scroll the focused overflow box.
+  // A reload leaves focus on the body, so the surface takes it. A pointer
+  // click inside `from` (the viewer's sidebar) does too. A keyboard activation
+  // (`pointer: false`) stays on that control so Enter can walk the tree.
+  // `scroller` is `.reader` in the viewer and the article on a file page.
+  // File pages omit `from`: their sidebar lives in another frame.
+  function focusReadingSurface(scroller, { from, pointer = true } = {}) {
+    if (!scroller || scroller.hidden) return;
+    if (!scroller.getAttribute('aria-label') && !scroller.getAttribute('aria-labelledby')) {
+      scroller.setAttribute('aria-label', 'Document');
+    }
+    const active = document.activeElement;
+    const idle = !active || active === document.body || active === document.documentElement;
+    const fromPane = !!(from && active && active.closest && active.closest(from));
+    if (!idle && !fromPane) return;
+    if (fromPane && !pointer) return;
+    scroller.tabIndex = -1;
+    scroller.focus({ preventScroll: true });
+  }
+
   // Draggable divider after `sidebar` that sets `layout`'s --sidebar-width.
   // file:// pages reload on every navigation, so the width is stored.
   function sidebarResizer(layout, sidebar) {
@@ -315,5 +335,5 @@ window.MfvRender = (() => {
     handle.setAttribute('aria-valuenow', String(width()));
   }
 
-  return { makeToc, renderMermaid, isReload, scrollKeeper, sidebarResizer };
+  return { makeToc, renderMermaid, isReload, scrollKeeper, focusReadingSurface, sidebarResizer };
 })();
