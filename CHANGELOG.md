@@ -8,6 +8,12 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
+### Added
+
+- The reader takes keyboard focus when a file loads, so the arrow keys, Page Up/Down, Space, and Home/End scroll the document. Opening a file with the pointer moves focus to the reader; opening it from the tree with the keyboard leaves focus on the tree so Enter can keep walking files.
+
 ## [1.3.4] - 2026-12-01
 
 ### Fixed
@@ -148,7 +154,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...v1.4.0
 [1.3.4]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.1...v1.3.2
