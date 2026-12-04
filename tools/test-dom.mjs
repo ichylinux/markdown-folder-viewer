@@ -4,6 +4,7 @@
 //   test/dom/page.html      the file:// content script (page.js) end to end
 //   test/dom/focus.html     keyboard focus on the reading surface
 //   test/dom/mermaid.html   built-in state diagrams and flowchart regression
+//   test/dom/refresh.html   folder tree picks up files added or removed on disk
 //
 //   node tools/test-dom.mjs                 # skips with a notice without Chrome
 //   REQUIRE_DOM=1 node tools/test-dom.mjs   # fail instead of skipping (CI)
@@ -82,7 +83,7 @@ if (!chrome) {
 
 let failed = 0, total = 0;
 
-for (const file of ['sanitize.html', 'page.html', 'focus.html', 'mermaid.html']) {
+for (const file of ['sanitize.html', 'page.html', 'focus.html', 'mermaid.html', 'refresh.html']) {
   const report = runPage(chrome, file);
   const cases = report.cases || [];
   const failures = cases.filter((c) => c.problems.length);

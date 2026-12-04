@@ -75,6 +75,7 @@
     $('tree').innerHTML = '<p class="status">Scanning folder…</p>';
     try {
       await readDir('', rootHandle);
+      observeRoot();
       if (embedded) {
         await revealHostFile();
         return;
@@ -261,26 +262,190 @@
     return /\.md(?:own)?$/i.test(name);
   }
 
-  async function readDir(path, handle) {
-    const gen = treeGeneration;
+  async function listDir(handle) {
     const entries = [];
     for await (const [name, child] of handle.entries()) {
       entries.push({ name, kind: child.kind, handle: child });
     }
+    return entries.sort((a, b) => (a.kind === b.kind
+      ? a.name.localeCompare(b.name)
+      : a.kind === 'directory' ? -1 : 1));
+  }
+
+  async function readDir(path, handle) {
+    const gen = treeGeneration;
+    const entries = await listDir(handle);
     if (gen !== treeGeneration) return false; // the tree was reset mid-scan
+    storeDir(path, entries);
+    return true;
+  }
+
+  function storeDir(path, entries) {
     const base = path ? path + '/' : '';
     for (const entry of entries) {
       const childPath = base + entry.name;
       if (entry.kind === 'directory') dirHandles.set(childPath, entry.handle);
       else if (isMarkdown(entry.name)) fileMap.set(childPath, entry.handle);
     }
-    entries.sort((a, b) => (a.kind === b.kind
-      ? a.name.localeCompare(b.name)
-      : a.kind === 'directory' ? -1 : 1));
     dirs.set(path, entries);
     updateCount();
-    return true;
   }
+
+  /* ---------- live refresh ---------- */
+
+  // Files created, renamed or deleted on disk show up without a reload. Every
+  // folder level that is already loaded is read again when the reader comes
+  // back to the page (focus or the tab becoming visible), and where Chrome has
+  // FileSystemObserver it reports changes while the page stays in front.
+  // Older Chrome and folders that send no change events (network shares, some
+  // synced or VM-shared folders) only get the rescan, so it is the baseline
+  // and the observer just makes updates arrive sooner.
+  let refreshTimer = 0;
+  let refreshing = null;
+  let refreshAgain = false;
+  let observer = null;
+  let observedRoot = null;
+  const depth = path => (path ? path.split('/').length : 0);
+
+  // Throttled rather than debounced: a busy folder (a build writing files)
+  // keeps sending events, and the tree must still catch up while it does.
+  function scheduleRefresh(delay = 200) {
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = 0;
+      refreshTree();
+    }, delay);
+  }
+
+  function refreshTree() {
+    if (refreshing) {
+      refreshAgain = true;
+      return refreshing;
+    }
+    refreshing = (async () => {
+      try {
+        do {
+          refreshAgain = false;
+          await rescanLoaded();
+        } while (refreshAgain);
+      } catch (e) {
+        console.warn('Could not refresh the folder tree', e);
+      } finally {
+        refreshing = null;
+      }
+    })();
+    return refreshing;
+  }
+
+  // The tree is only on screen once a folder was scanned and, in the pane,
+  // once the open file was located in it.
+  function treeShown() {
+    return !!rootHandle && dirs.has('') && (!embedded || !!hostRoot);
+  }
+
+  async function rescanLoaded() {
+    if (!treeShown()) return;
+    const gen = treeGeneration;
+    let changed = false;
+    // Parents first, so a folder removed on disk drops its loaded subfolders
+    // before they would be read.
+    for (const path of [...dirs.keys()].sort((a, b) => depth(a) - depth(b))) {
+      if (!dirs.has(path)) continue;
+      const handle = dirHandles.get(path);
+      let entries = null;
+      try {
+        if (handle) entries = await listDir(handle);
+      } catch { /* gone or unreadable: handled below */ }
+      if (gen !== treeGeneration) return; // the folder was switched meanwhile
+      if (!entries) {
+        if (path === '') return; // the root itself: keep what is shown
+        dropDir(path);
+        changed = true;
+        continue;
+      }
+      if (sameEntries(dirs.get(path), entries)) continue;
+      const kept = new Set(entries.map(entry => entry.kind + ':' + entry.name));
+      const base = path ? path + '/' : '';
+      for (const old of dirs.get(path)) {
+        if (kept.has(old.kind + ':' + old.name)) continue;
+        if (old.kind === 'directory') dropDir(base + old.name);
+        else fileMap.delete(base + old.name);
+      }
+      storeDir(path, entries);
+      changed = true;
+    }
+    if (!changed) return;
+    updateCount();
+    saveExpanded();
+    redrawTree();
+  }
+
+  function sameEntries(a, b) {
+    return a.length === b.length && a.every((entry, i) => entry.name === b[i].name && entry.kind === b[i].kind);
+  }
+
+  // Forget a folder and everything loaded below it.
+  function dropDir(path) {
+    const inside = key => key === path || key.startsWith(path + '/');
+    for (const key of [...dirs.keys()]) if (inside(key)) dirs.delete(key);
+    for (const key of [...dirHandles.keys()]) if (inside(key)) dirHandles.delete(key);
+    for (const key of [...fileMap.keys()]) if (inside(key)) fileMap.delete(key);
+    for (const key of [...expandedPaths]) if (inside(key)) expandedPaths.delete(key);
+  }
+
+  // Rebuild the tree without making the reader lose their place in it.
+  function redrawTree() {
+    const scroller = $('tree').closest('.sidebar') || $('tree');
+    const top = scroller.scrollTop;
+    const focused = $('tree').contains(document.activeElement) ? document.activeElement.dataset.path : null;
+    renderTree();
+    scroller.scrollTop = top;
+    if (focused != null) {
+      [...$('tree').querySelectorAll('.tree-row')].find(row => row.dataset.path === focused)?.focus({ preventScroll: true });
+    }
+  }
+
+  // Watch the whole folder once per root. Content edits do not change the
+  // tree, so only additions, removals, moves and unknown changes count.
+  async function observeRoot() {
+    if (typeof FileSystemObserver !== 'function' || !rootHandle || observedRoot === rootHandle) return;
+    observer?.disconnect();
+    observer = null;
+    const root = observedRoot = rootHandle;
+    try {
+      const next = new FileSystemObserver(records => {
+        if (observedRoot !== root) return;
+        if (records.some(r => r.type === 'errored')) {
+          // Observation stopped (for example the folder went away); the
+          // focus rescan still works, and the next scan tries again.
+          next.disconnect();
+          if (observer === next) observer = null;
+          observedRoot = null;
+        }
+        if (records.some(r => r.type !== 'modified')) scheduleRefresh();
+      });
+      await next.observe(root, { recursive: true });
+      if (observedRoot !== root) {
+        next.disconnect();
+        return;
+      }
+      observer = next;
+    } catch (e) {
+      if (observedRoot === root) observedRoot = null;
+      console.warn('FileSystemObserver is not available for this folder', e);
+    }
+  }
+
+  window.addEventListener('focus', () => scheduleRefresh(0));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') scheduleRefresh(0);
+  });
+  // A frame only gets focus events when focus moves inside it, so the host
+  // page forwards its own window focus (switching back from an editor).
+  window.addEventListener('message', e => {
+    if (!embedded || e.source !== window.parent) return;
+    if (e.data?.type === 'mfv-refresh' && e.data.token === hostToken) scheduleRefresh(0);
+  });
 
   function updateCount() {
     $('fileCount').textContent = fileMap.size + (fileMap.size === 1 ? ' file' : ' files');

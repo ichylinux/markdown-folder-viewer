@@ -52,6 +52,12 @@
   MfvRender.scrollKeeper(article).track('mfv-scroll:' + location.href.split('#')[0], article, reload);
   MfvRender.focusReadingSurface(article);
 
+  // Coming back to this tab from another window (an editor that just created
+  // a file) focuses this page, not the pane, so tell the pane to rescan.
+  window.addEventListener('focus', () => {
+    pane.contentWindow?.postMessage({ type: 'mfv-refresh', token: nonce }, extOrigin);
+  });
+
   // Only from the pane we created, and only for a file:// URL. The viewer
   // builds those URLs from handles inside the opened folder.
   window.addEventListener('message', e => {

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refresh</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<!-- Same structure as viewer.html; viewer.js runs against an in-memory folder. -->
+<main class="layout">
+  <aside class="sidebar">
+    <div id="saved" class="saved" hidden></div>
+    <div class="sidebar-head">
+      <strong id="folderName"></strong>
+      <span id="fileCount"></span>
+    </div>
+    <p id="locationNote" class="location-note" hidden></p>
+    <div class="sidebar-filter"><input id="search" type="search"></div>
+    <nav id="tree"></nav>
+  </aside>
+  <section class="reader">
+    <div id="welcome" class="welcome"></div>
+    <div id="error" class="welcome" hidden></div>
+    <article id="document" class="markdown-body" hidden></article>
+  </section>
+</main>
+<script>
+// A minimal in-memory stand-in for FileSystemDirectoryHandle / FileHandle.
+class FakeFile {
+  constructor(name, text = '# ' + name) { this.kind = 'file'; this.name = name; this.text = text; }
+  async getFile() { return new File([this.text], this.name); }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+}
+class FakeDir {
+  constructor(name, kids = []) {
+    this.kind = 'directory';
+    this.name = name;
+    this.kids = new Map(kids.map(k => [k.name, k]));
+    this.gone = false;
+  }
+  async *entries() {
+    if (this.gone) throw new DOMException('gone', 'NotFoundError');
+    for (const [name, kid] of this.kids) yield [name, kid];
+  }
+  async getFileHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'file') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async getDirectoryHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'directory') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+  add(kid) { this.kids.set(kid.name, kid); }
+  remove(name) { const kid = this.kids.get(name); kid && (kid.gone = true); this.kids.delete(name); }
+}
+
+const sub = new FakeDir('sub', [new FakeFile('b.md')]);
+const root = new FakeDir('notes', [new FakeFile('README.md'), new FakeFile('a.md'), sub, new FakeFile('other.txt')]);
+
+window.MfvHandles = {
+  save: async () => {},
+  load: async (key = 'root') => (key === 'root' ? root : []),
+  permission: async () => true,
+};
+
+// Stands in for Chrome's observer so the test controls when records arrive.
+window.observers = [];
+window.FileSystemObserver = class {
+  constructor(callback) { this.callback = callback; this.watching = []; observers.push(this); }
+  async observe(handle, options) { this.watching.push({ handle, options }); }
+  disconnect() { this.disconnected = true; }
+};
+</script>
+<script src="../../markdown.js"></script>
+<script src="../../mermaid.js"></script>
+<script src="../../render.js"></script>
+<script src="../../viewer.js"></script>
+<script>
+(async () => {
+  const cases = [];
+  const tree = document.getElementById('tree');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const paths = () => [...tree.querySelectorAll('.tree-row')].map(r => r.dataset.path);
+  const row = path => [...tree.querySelectorAll('.tree-row')].find(r => r.dataset.path === path);
+  async function waitFor(cond, ms = 2000) {
+    for (let t = 0; t < ms; t += 20) {
+      if (cond()) return true;
+      await sleep(20);
+    }
+    return cond();
+  }
+  const focusWindow = () => window.dispatchEvent(new Event('focus'));
+
+  const init = [];
+  if (!await waitFor(() => paths().includes('a.md'))) init.push('initial tree: ' + paths().join(', '));
+  if (paths().includes('other.txt')) init.push('non-Markdown file listed');
+  if (observers.length !== 1) init.push('observers: ' + observers.length);
+  else {
+    const w = observers[0].watching[0];
+    if (w?.handle !== root || !w.options?.recursive) init.push('root is not observed recursively');
+  }
+  cases.push({ name: 'refresh:initial', problems: init });
+
+  row('sub').click();
+  await waitFor(() => paths().includes('sub/b.md'));
+
+  // New files in the root and in an expanded folder appear on focus.
+  const focus = [];
+  root.add(new FakeFile('new.md'));
+  sub.add(new FakeFile('c.md'));
+  focusWindow();
+  if (!await waitFor(() => paths().includes('new.md') && paths().includes('sub/c.md'))) focus.push('tree after focus: ' + paths().join(', '));
+  if (row('sub')?.getAttribute('aria-expanded') !== 'true') focus.push('expanded folder collapsed');
+  if (document.getElementById('fileCount').textContent !== '5 files') focus.push('count: ' + document.getElementById('fileCount').textContent);
+  cases.push({ name: 'refresh:focus-adds', problems: focus });
+
+  // A non-modified observer record refreshes; deletions disappear and the
+  // focused row keeps focus.
+  const observed = [];
+  row('README.md').focus();
+  root.remove('a.md');
+  observers[0].callback([{ type: 'disappeared', relativePathComponents: ['a.md'] }]);
+  if (!await waitFor(() => !paths().includes('a.md'))) observed.push('deleted file still listed');
+  if (document.activeElement?.dataset?.path !== 'README.md') observed.push('focus lost: ' + document.activeElement?.outerHTML?.slice(0, 80));
+  cases.push({ name: 'refresh:observer-removes', problems: observed });
+
+  // Content edits do not rescan.
+  const modified = [];
+  root.add(new FakeFile('later.md'));
+  observers[0].callback([{ type: 'modified', relativePathComponents: ['README.md'] }]);
+  await sleep(500);
+  if (paths().includes('later.md')) modified.push('a modified record rescanned the tree');
+  document.dispatchEvent(new Event('visibilitychange'));
+  if (!await waitFor(() => paths().includes('later.md'))) modified.push('visibilitychange did not rescan');
+  cases.push({ name: 'refresh:modified-ignored', problems: modified });
+
+  // A removed folder drops with its loaded children.
+  const removed = [];
+  root.remove('sub');
+  focusWindow();
+  if (!await waitFor(() => !paths().some(p => p === 'sub' || p.startsWith('sub/')))) removed.push('removed folder still listed: ' + paths().join(', '));
+  root.add(new FakeDir('sub', [new FakeFile('fresh.md')]));
+  focusWindow();
+  await waitFor(() => paths().includes('sub'));
+  if (row('sub')?.getAttribute('aria-expanded') !== 'false') removed.push('re-created folder came back expanded');
+  if (paths().includes('sub/b.md')) removed.push('stale child of the removed folder');
+  cases.push({ name: 'refresh:folder-removed', problems: removed });
+
+  // The filter still applies to refreshed entries.
+  const filter = [];
+  const search = document.getElementById('search');
+  search.value = 'later';
+  search.dispatchEvent(new Event('input'));
+  root.add(new FakeFile('zzz.md'));
+  focusWindow();
+  await sleep(300);
+  if (paths().includes('zzz.md')) filter.push('filtered-out file shown after refresh');
+  if (!paths().includes('later.md')) filter.push('matching file missing');
+  cases.push({ name: 'refresh:filter-kept', problems: filter });
+
+  const out = document.createElement('pre');
+  out.id = 'result';
+  out.textContent = JSON.stringify({ cases });
+  document.body.appendChild(out);
+})();
+</script>
+</body>
+</html>
