@@ -8,9 +8,16 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-04
+
 ### Added
 
-- Mermaid `stateDiagram` / `stateDiagram-v2` diagrams render as SVG (states, `state "Label" as id`, `id : Label`, `direction`, `-->` transitions including the `[*]` start and end markers, transition labels, and composite `state X { ... }` blocks). Unsupported state-diagram syntax (`note`, `classDef`, concurrent `--`, and anything else outside this subset) keeps the source and shows `未対応の Mermaid 記法です（N 行目）` before it.
+- Mermaid `stateDiagram` / `stateDiagram-v2` diagrams render as SVG (states, `state "Label" as id`, `id : Label`, `direction`, `-->` transitions including the `[*]` start and end markers, and composite `state X { ... }` blocks).
+
+### Fixed
+
+- State-diagram transitions with a label render as SVG instead of falling back to the raw source.
+- Unsupported state-diagram syntax (`note`, `classDef`, concurrent `--`, and anything else outside this subset) keeps the source and shows `未対応の Mermaid 記法です（N 行目）` before it.
 
 ## [1.4.0] - 2026-12-03
 
@@ -158,7 +165,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...v1.4.0
 [1.3.4]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.2...v1.3.3
