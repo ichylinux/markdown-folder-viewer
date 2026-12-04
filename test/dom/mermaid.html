@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mermaid</title>
+<script src="../../markdown.js"></script>
+<script src="../../mermaid.js"></script>
+<script src="../../render.js"></script>
+</head>
+<body>
+<pre id="result">not run</pre>
+<script>
+(() => {
+  const cases = [];
+
+  function lineOf(src, needle) {
+    const lines = src.split('\n');
+    const i = needle === '--'
+      ? lines.findIndex(line => line.trim() === '--')
+      : lines.findIndex(line => line.includes(needle));
+    return i + 1;
+  }
+
+  function mount(src) {
+    const article = document.createElement('article');
+    article.className = 'markdown-body';
+    const node = document.createElement('div');
+    node.className = 'mermaid-source';
+    node.setAttribute('data-mermaid', '1');
+    const pre = document.createElement('pre');
+    pre.textContent = src;
+    node.appendChild(pre);
+    article.appendChild(node);
+    document.body.appendChild(article);
+    MfvRender.renderMermaid(article);
+    return article;
+  }
+
+  function textsOf(svg) {
+    return [...svg.querySelectorAll('text')].map(node => node.textContent);
+  }
+
+  function insideViewBox(svg, node) {
+    const bb = node.getBBox();
+    const vb = svg.viewBox.baseVal;
+    const slop = 0.5;
+    return bb.width > 0
+      && bb.x >= vb.x - slop
+      && bb.y >= vb.y - slop
+      && bb.x + bb.width <= vb.x + vb.width + slop
+      && bb.y + bb.height <= vb.y + vb.height + slop;
+  }
+
+  const labeledMd = [
+    '```mermaid',
+    'stateDiagram-v2',
+    '[*] --> Idle',
+    'Idle --> Running: start',
+    'Running --> Done: left -- right',
+    'Done --> [*]',
+    '```',
+    '',
+    '```mermaid',
+    'stateDiagram-v2',
+    'note right of A',
+    '```',
+  ].join('\n');
+  {
+    const problems = [];
+    const rendered = MiniMarkdown.render(labeledMd);
+    const article = document.createElement('article');
+    article.className = 'markdown-body';
+    article.innerHTML = MiniMarkdown.sanitize(rendered.html);
+    document.body.appendChild(article);
+    MfvRender.renderMermaid(article);
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('labeled diagram was not rendered');
+    else {
+      if (article.querySelectorAll('[data-mermaid="1"]').length !== 1) problems.push('source markers: ' + article.querySelectorAll('[data-mermaid="1"]').length);
+      if (svg.getAttribute('aria-label') !== 'Mermaid state diagram') problems.push('aria-label: ' + svg.getAttribute('aria-label'));
+      const rects = svg.querySelectorAll('rect').length;
+      const lines = svg.querySelectorAll('line[marker-end]').length;
+      if (rects !== 3) problems.push('states: ' + rects);
+      if (lines !== 4) problems.push('edges: ' + lines);
+      const texts = textsOf(svg);
+      if (!texts.includes('Idle') || !texts.includes('Running') || !texts.includes('Done')) problems.push('state labels: ' + texts.join(' | '));
+      if (!texts.includes('start') || !texts.includes('left -- right')) problems.push('transition labels: ' + texts.join(' | '));
+      const notes = [...article.querySelectorAll('p')].filter(node => /未対応/.test(node.textContent));
+      if (notes.length !== 1) problems.push('notes: ' + notes.length);
+      const notePre = [...article.querySelectorAll('pre')].find(pre => pre.textContent.includes('note right of'));
+      if (!notePre) problems.push('note source missing');
+      else if (!notePre.previousElementSibling || notePre.previousElementSibling.textContent !== '未対応の Mermaid 記法です（2 行目）') {
+        problems.push('fence note: ' + (notePre.previousElementSibling && notePre.previousElementSibling.textContent));
+      }
+    }
+    cases.push({ name: 'state:transition-labels', problems });
+  }
+
+  const composite = [
+    'stateDiagram-v2',
+    '[*] --> Active',
+    'state Active {',
+    '  [*] --> One',
+    '  One --> Two: go',
+    '}',
+    'Active --> Stopped',
+  ].join('\n');
+  {
+    const problems = [];
+    const article = mount(composite);
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('composite diagram was not rendered');
+    else {
+      const rects = svg.querySelectorAll('rect').length;
+      if (rects !== 4) problems.push('states: ' + rects);
+      const texts = textsOf(svg);
+      for (const label of ['Active', 'One', 'Two', 'Stopped', 'go']) {
+        if (!texts.includes(label)) problems.push('missing ' + label);
+      }
+    }
+    cases.push({ name: 'state:composite', problems });
+  }
+
+  {
+    const problems = [];
+    const article = mount([
+      'stateDiagram-v2',
+      'state "Outer" as Group {',
+      '  [*] --> Inner',
+      '  Inner --> Done: leave',
+      '}',
+    ].join('\n'));
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('quoted composite was not rendered');
+    else {
+      const texts = textsOf(svg);
+      for (const label of ['Outer', 'Inner', 'Done', 'leave']) {
+        if (!texts.includes(label)) problems.push('missing ' + label);
+      }
+      if (svg.querySelectorAll('rect').length !== 3) problems.push('states: ' + svg.querySelectorAll('rect').length);
+    }
+    cases.push({ name: 'state:composite-alias', problems });
+  }
+
+  function expectNote(name, src, needle) {
+    const problems = [];
+    const article = mount(src);
+    if (article.querySelector('.mermaid-box')) problems.push('unsupported diagram was rendered');
+    const source = article.querySelector('[data-mermaid="1"]');
+    if (!source) problems.push('source removed');
+    const pre = article.querySelector('pre');
+    if (!pre || pre.textContent !== src) problems.push('source text changed');
+    const note = pre && pre.previousElementSibling;
+    const line = lineOf(src, needle);
+    const message = '未対応の Mermaid 記法です（' + line + ' 行目）';
+    if (!note || note.textContent !== message) problems.push('note: ' + (note && note.textContent));
+    if (pre && note && note.nextElementSibling !== pre) problems.push('note is not immediately before pre');
+    cases.push({ name, problems });
+  }
+
+  expectNote('state:note-fallback', [
+    'stateDiagram-v2',
+    '[*] --> A',
+    'A --> B: ok',
+    'note right of A',
+    '  keep this',
+  ].join('\n'), 'note right of');
+
+  expectNote('state:classdef-fallback', [
+    'stateDiagram-v2',
+    'classDef bad fill:red',
+    '[*] --> A',
+  ].join('\n'), 'classDef');
+
+  expectNote('state:concurrent-fallback', [
+    'stateDiagram-v2',
+    'state Both {',
+    '  [*] --> A',
+    '  --',
+    '  [*] --> B',
+    '}',
+  ].join('\n'), '--');
+
+  {
+    const problems = [];
+    const article = mount('flowchart TD\nA[Start] --> B[End]');
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('flowchart was not rendered');
+    else {
+      if (svg.getAttribute('aria-label') !== 'Mermaid flowchart') problems.push('aria-label: ' + svg.getAttribute('aria-label'));
+      const texts = textsOf(svg);
+      if (!texts.includes('Start') || !texts.includes('End')) problems.push('flowchart labels: ' + texts.join(' | '));
+      if (svg.querySelectorAll('rect').length !== 2) problems.push('flowchart nodes: ' + svg.querySelectorAll('rect').length);
+    }
+    if (article.querySelector('[data-mermaid="1"]')) problems.push('flowchart source left behind');
+    if ([...article.querySelectorAll('p')].some(node => /未対応/.test(node.textContent))) problems.push('flowchart got a note');
+    cases.push({ name: 'flowchart:still-renders', problems });
+  }
+
+  function expectSource(name, src) {
+    const problems = [];
+    const article = mount(src);
+    if (article.querySelector('.mermaid-box')) problems.push('diagram was rendered');
+    const pre = article.querySelector('pre');
+    if (!pre || pre.textContent !== src) problems.push('source text changed');
+    if (!article.querySelector('[data-mermaid="1"]')) problems.push('source marker removed');
+    if ([...article.querySelectorAll('p')].some(node => /未対応/.test(node.textContent))) problems.push('unexpected note');
+    cases.push({ name, problems });
+  }
+
+  expectSource('other:sequence-no-note', 'sequenceDiagram\nA->>B: hi');
+  expectSource('state:empty-no-note', 'stateDiagram-v2');
+
+  {
+    const problems = [];
+    const src = [
+      'stateDiagram',
+      'direction LR',
+      'a : Alpha',
+      'b : Beta',
+      '[*] --> a',
+      'a --> b',
+    ].join('\n');
+    const article = mount(src);
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('existing syntax was not rendered');
+    else {
+      const texts = textsOf(svg);
+      if (!texts.includes('Alpha') || !texts.includes('Beta')) problems.push('descriptions: ' + texts.join(' | '));
+      if (svg.querySelectorAll('rect').length !== 2) problems.push('states: ' + svg.querySelectorAll('rect').length);
+      if (!svg.querySelector('line[marker-end]')) problems.push('no arrow');
+    }
+    cases.push({ name: 'state:existing-syntax', problems });
+  }
+
+  {
+    const problems = [];
+    const article = mount('stateDiagram-v2\nA --> B: <img src=x>');
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('label diagram was not rendered');
+    else {
+      if (svg.querySelector('img, script, [onerror]')) problems.push('label became markup');
+      const texts = textsOf(svg);
+      if (!texts.includes('<img src=x>')) problems.push('label text: ' + texts.join(' | '));
+    }
+    cases.push({ name: 'state:label-is-text', problems });
+  }
+
+  function expectLabelFits(name, label) {
+    const problems = [];
+    const article = mount('stateDiagram-v2\nA --> B: ' + label);
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('diagram was not rendered');
+    else {
+      const text = [...svg.querySelectorAll('text')].find(node => node.textContent === label);
+      if (!text) problems.push('missing label');
+      else if (!insideViewBox(svg, text)) {
+        const bb = text.getBBox();
+        problems.push('outside viewBox: ' + [bb.x, bb.y, bb.width, bb.height].join(','));
+      }
+    }
+    cases.push({ name, problems });
+  }
+
+  expectLabelFits('state:label-20', 'a'.repeat(20));
+  expectLabelFits('state:label-40', 'label'.repeat(8));
+  expectLabelFits('state:label-fullwidth', '遷移'.repeat(6));
+
+  function boxesOverlap(a, b) {
+    const slop = 0.5;
+    return a.x < b.x + b.width - slop
+      && a.x + a.width > b.x + slop
+      && a.y < b.y + b.height - slop
+      && a.y + a.height > b.y + slop;
+  }
+
+  function expectStateNameFits(name, label) {
+    const problems = [];
+    const article = mount('stateDiagram-v2\nstate "' + label + '" as A');
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('diagram was not rendered');
+    else {
+      const group = svg.querySelector('g');
+      const rect = group && group.querySelector('rect');
+      const text = group && group.querySelector('text');
+      if (!rect || !text || !text.textContent) problems.push('missing state label');
+      else {
+        const ink = text.getBBox();
+        const box = rect.getBBox();
+        const slop = 0.5;
+        const inside = ink.width > 0
+          && ink.x >= box.x - slop
+          && ink.y >= box.y - slop
+          && ink.x + ink.width <= box.x + box.width + slop
+          && ink.y + ink.height <= box.y + box.height + slop;
+        if (!inside) {
+          problems.push('text outside rect: ' + [ink.x, ink.y, ink.width, ink.height, box.x, box.y, box.width, box.height].join(','));
+        }
+        if (!insideViewBox(svg, text)) {
+          const bb = text.getBBox();
+          problems.push('outside viewBox: ' + [bb.x, bb.y, bb.width, bb.height].join(','));
+        }
+      }
+    }
+    cases.push({ name, problems });
+  }
+
+  expectStateNameFits('state:name-fw-5', '状態名です');
+  expectStateNameFits('state:name-fw-15', '遷移'.repeat(15));
+  expectStateNameFits('state:name-fw-30', '遷移'.repeat(30));
+
+  {
+    const problems = [];
+    const article = mount('stateDiagram-v2\nA --> A');
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('self transition was not rendered');
+    else {
+      const edges = svg.querySelectorAll('line[marker-end], path[marker-end]').length;
+      if (edges !== 1) problems.push('edges: ' + edges);
+      const path = svg.querySelector('path[marker-end]');
+      if (path && !insideViewBox(svg, path)) problems.push('path outside viewBox');
+      if (article.querySelector('[data-mermaid="1"]')) problems.push('source left behind');
+    }
+    cases.push({ name: 'state:self-transition', problems });
+  }
+
+  function expectSelfBeside(name, src) {
+    const problems = [];
+    const article = mount(src);
+    const svg = article.querySelector('.mermaid-box svg');
+    if (!svg) problems.push('self transition beside states was not rendered');
+    else {
+      const label = [...svg.querySelectorAll('text')].find(node => node.textContent === 'loop');
+      if (!label) problems.push('missing loop label');
+      else {
+        const ink = label.getBBox();
+        if (!insideViewBox(svg, label)) problems.push('loop label outside viewBox');
+        for (const rect of svg.querySelectorAll('rect')) {
+          if (boxesOverlap(ink, rect.getBBox())) problems.push('loop label overlaps a state');
+        }
+      }
+    }
+    cases.push({ name, problems });
+  }
+
+  expectSelfBeside('state:self-beside', 'stateDiagram-v2\nA --> A: loop\nstate B\nstate C');
+  expectSelfBeside('state:self-beside-lr', 'stateDiagram-v2\ndirection LR\nA --> A: loop\nA --> B');
+  expectSelfBeside('state:self-beside-rl', 'stateDiagram-v2\ndirection RL\nA --> A: loop\nB --> A');
+
+  {
+    const problems = [];
+    const lines = ['stateDiagram-v2'];
+    for (let i = 0; i < 5000; i++) lines.push('state S' + i + ' {');
+    lines.push('A --> B');
+    for (let i = 0; i < 5000; i++) lines.push('}');
+    const src = lines.join('\n');
+    let article;
+    try {
+      article = mount(src);
+    } catch (err) {
+      problems.push('threw: ' + err.message);
+    }
+    if (article) {
+      if (!article.querySelector('[data-mermaid="1"]')) problems.push('source marker removed');
+      const pre = article.querySelector('pre');
+      if (!pre || pre.textContent !== src) problems.push('source text changed');
+      const note = pre && pre.previousElementSibling;
+      if (!note || note.textContent !== '未対応の Mermaid 記法です（34 行目）') problems.push('note: ' + (note && note.textContent));
+    }
+    cases.push({ name: 'state:depth-limit', problems });
+  }
+
+  document.getElementById('result').textContent = JSON.stringify({ cases });
+})();
+</script>
+</body>
+</html>

@@ -19,7 +19,7 @@
   "content_scripts": [
     {
       "matches": ["file:///*.md", "file:///*.mdown", "file:///*.markdown"],
-      "js": ["markdown.js", "render.js", "page.js"],
+      "js": ["markdown.js", "mermaid.js", "render.js", "page.js"],
       "css": ["style.css"]
     }
   ],

@@ -10,7 +10,7 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ### Added
 
-- Mermaid `stateDiagram` / `stateDiagram-v2` diagrams render as SVG (states, `state "Label" as id`, `id : Label`, `direction`, and `-->` transitions including the `[*]` start and end markers). Unsupported state-diagram syntax still shows the source, like unsupported flowcharts.
+- Mermaid `stateDiagram` / `stateDiagram-v2` diagrams render as SVG (states, `state "Label" as id`, `id : Label`, `direction`, `-->` transitions including the `[*]` start and end markers, transition labels, and composite `state X { ... }` blocks). Unsupported state-diagram syntax (`note`, `classDef`, concurrent `--`, and anything else outside this subset) keeps the source and shows `未対応の Mermaid 記法です（N 行目）` before it.
 
 ## [1.4.0] - 2026-12-03
 
