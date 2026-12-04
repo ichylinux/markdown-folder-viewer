@@ -23,6 +23,18 @@
     if (article.querySelector('img[src^="http"]')) problems.push('remote image src kept');
     if (!article.querySelector('img[src="sub/pic.png"]')) problems.push('folder-relative image lost');
     if (!article.querySelector('a[href="sub/other.md"]')) problems.push('relative link lost');
+    const diagram = article.querySelector('.mermaid-box svg');
+    if (!diagram) problems.push('state diagram was not rendered');
+    else {
+      if (article.querySelector('[data-mermaid="1"]')) problems.push('diagram source left behind');
+      if (diagram.getAttribute('aria-label') !== 'Mermaid state diagram') problems.push('diagram label: ' + diagram.getAttribute('aria-label'));
+      if (diagram.querySelectorAll('rect').length !== 2) problems.push('state boxes: ' + diagram.querySelectorAll('rect').length);
+      if (diagram.querySelectorAll('circle').length !== 3) problems.push('start/end markers: ' + diagram.querySelectorAll('circle').length);
+      const texts = [...diagram.querySelectorAll('text')].map(t => t.textContent);
+      if (texts[0] !== 'Alpha' || !/^Beta <img src=x onerror=/.test(texts[1] || '')) problems.push('state labels: ' + texts.join(' | '));
+      if (diagram.querySelector('img, script, [onerror]')) problems.push('state label became markup');
+      if (!diagram.querySelector('line[marker-end]')) problems.push('diagram has no arrows');
+    }
     if (document.activeElement !== article) problems.push('reading surface is not focused');
     if (article.tabIndex !== -1) problems.push('reading surface tabIndex: ' + article.tabIndex);
   }

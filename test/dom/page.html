@@ -24,5 +24,14 @@ A [site](https://example.com/x) and a [local](sub/other.md).
 &lt; not markup, just text
 
 &lt;img src=x onerror="document.title='pwned'"&gt;
+
+```mermaid
+stateDiagram-v2
+  state "Alpha" as a
+  state "Beta &lt;img src=x onerror=document.title='pwned'&gt;" as b
+  [*] --> a
+  a --> b
+  b --> [*]
+```
 </pre></body>
 </html>
