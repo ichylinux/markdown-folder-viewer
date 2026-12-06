@@ -23,6 +23,10 @@
   let adopted = false;
   let recentEntry = null; // start page: the last opened folder, listed with the saved ones
   const startPage = !embedded && new URLSearchParams(location.search).get('start') === '1';
+  // Missing mode: background.js sends a tab here when its file:// Markdown
+  // page does not exist, so the folder tree stays available to pick another
+  // file. Cleared once the reader opens a different saved folder.
+  let missingPath = embedded ? null : fileUrlPath(new URLSearchParams(location.search).get('missing'));
 
   let rootHandle = null;
   const fileMap = new Map();       // Markdown path -> file handle (loaded levels only)
@@ -80,6 +84,10 @@
         await revealHostFile();
         return;
       }
+      if (missingPath) {
+        await revealMissingFile();
+        return;
+      }
       renderTree();
       // Always re-open the active file: the folder may have been re-chosen, and a
       // same-named path in the new folder must not show stale content. Nested
@@ -134,9 +142,9 @@
   }
 
   // The deepest saved folder that contains the open file, if any.
-  function coveringEntry() {
+  function coveringEntry(dir = hostDir) {
     return savedFolders
-      .filter(entry => hostDir === entry.path || hostDir.startsWith(entry.path + '/'))
+      .filter(entry => dir === entry.path || dir.startsWith(entry.path + '/'))
       .sort((a, b) => b.path.length - a.path.length)[0] || null;
   }
 
@@ -224,6 +232,48 @@
     if (gen !== treeGeneration) return;
     renderTree();
     $('tree').querySelector('.tree-row.active')?.scrollIntoView({ block: 'center' });
+  }
+
+  // Absolute disk path of a file:// URL, or null for anything else.
+  function fileUrlPath(url) {
+    if (!url) return null;
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'file:' ? safeDecode(parsed.pathname) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Missing mode: show the saved folder that would hold the missing file,
+  // with its existing ancestor folders expanded, and say what is missing.
+  // If the file is back (the reader restored it and reloaded), open it.
+  async function revealMissingFile() {
+    const missing = missingPath;
+    const root = await savedRootPath();
+    const rel = root && missing.startsWith(root + '/') ? missing.slice(root.length + 1) : null;
+    if (rel && await fileHandleFor(rel)) {
+      location.replace(fileUrl(root, rel));
+      return;
+    }
+    if (rel) {
+      const parts = rel.split('/');
+      const gen = treeGeneration;
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join('/');
+        if (!await ensureDir(dir)) break;
+        expandedPaths.add(dir);
+      }
+      if (gen !== treeGeneration || missing !== missingPath) return;
+    }
+    activePath = null;
+    renderTree();
+    showMissing();
+  }
+
+  function showMissing() {
+    document.title = 'File not found \u2014 ' + missingPath.slice(missingPath.lastIndexOf('/') + 1);
+    showError('File not found: ' + missingPath);
   }
 
   function fileUrl(root, path) {
@@ -947,6 +997,7 @@
   }
 
   async function openSaved(entry) {
+    missingPath = null;
     openingEntry = entry;
     rootHandle = entry.handle;
     await saveHandle(entry.handle);
@@ -1015,7 +1066,22 @@
     }
     // The list belongs to the pane and the start page. A plain viewer only uses
     // the entries to turn clicks into file:// navigation.
-    if (embedded || startPage) renderSaved();
+    if (embedded || startPage || missingPath) renderSaved();
+  }
+
+  // The saved folder holding the missing file, if any; otherwise only the
+  // saved folders are listed so the reader can pick one.
+  async function openMissingFolder() {
+    await loadSavedFolders();
+    const entry = coveringEntry(missingPath.slice(0, missingPath.lastIndexOf('/')));
+    if (!entry) {
+      $('tree').replaceChildren(statusRow('This file is not in a saved folder.'));
+      showMissing();
+      return;
+    }
+    rootHandle = entry.handle;
+    if (await permission(entry.handle, false)) await scanFolder();
+    else showReconnect(entry.handle);
   }
 
   async function reloadSavedFolder() {
@@ -1048,6 +1114,10 @@
     // restored like on any other viewer page.
     if (startPage && !activePath) {
       await loadSavedFolders().catch(console.warn);
+      return;
+    }
+    if (missingPath) {
+      await openMissingFolder().catch(console.warn);
       return;
     }
     try {

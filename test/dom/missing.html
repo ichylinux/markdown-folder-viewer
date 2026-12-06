@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>missing</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<!-- Same structure as viewer.html. Opened as missing.html?case=<name>&missing=<file URL>,
+     the URL background.js sends a tab to when its file:// Markdown page is missing. -->
+<main class="layout">
+  <aside class="sidebar">
+    <div id="saved" class="saved" hidden></div>
+    <div class="sidebar-head">
+      <strong id="folderName"></strong>
+      <span id="fileCount"></span>
+    </div>
+    <p id="locationNote" class="location-note" hidden></p>
+    <div class="sidebar-filter"><input id="search" type="search"></div>
+    <nav id="tree"></nav>
+  </aside>
+  <section class="reader">
+    <div id="welcome" class="welcome"></div>
+    <div id="error" class="welcome" hidden></div>
+    <article id="document" class="markdown-body" hidden></article>
+  </section>
+</main>
+<script>
+// A minimal in-memory stand-in for FileSystemDirectoryHandle / FileHandle.
+class FakeFile {
+  constructor(name, text = '# ' + name) { this.kind = 'file'; this.name = name; this.text = text; }
+  // viewer.js only calls text(). A real Blob read stalls under virtual time.
+  async getFile() { return { text: async () => this.text }; }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+}
+class FakeDir {
+  constructor(name, kids = []) {
+    this.kind = 'directory';
+    this.name = name;
+    this.kids = new Map(kids.map(k => [k.name, k]));
+    this.gone = false;
+    this.unreadable = false;
+  }
+  async *entries() {
+    if (this.gone) throw new DOMException('gone', 'NotFoundError');
+    if (this.unreadable) throw new DOMException('unreadable', 'NotReadableError');
+    for (const [name, kid] of this.kids) yield [name, kid];
+  }
+  async getFileHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'file') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async getDirectoryHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'directory') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+  add(kid) { this.kids.set(kid.name, kid); }
+  remove(name) { const kid = this.kids.get(name); kid && (kid.gone = true); this.kids.delete(name); }
+}
+
+const deep = new FakeDir('deep', [new FakeFile('c.md')]);
+const sub = new FakeDir('sub', [new FakeFile('b.md'), deep]);
+const root = new FakeDir('notes', [new FakeFile('README.md'), new FakeFile('a.md'), sub]);
+const other = new FakeDir('other', [new FakeFile('README.md')]);
+const saved = [{ path: '/home/me/notes', handle: root }, { path: '/home/me/other', handle: other }];
+
+window.MfvHandles = {
+  save: async () => {},
+  // The last used folder is "other": missing mode must ignore it and open
+  // the saved folder that holds the missing file.
+  load: async (key = 'root') => (key === 'root' ? other : saved),
+  permission: async () => true,
+};
+</script>
+<script src="../../markdown.js"></script>
+<script src="../../mermaid.js"></script>
+<script src="../../render.js"></script>
+<script src="../../viewer.js"></script>
+<script>
+(async () => {
+  const cases = [];
+  const tree = document.getElementById('tree');
+  const doc = document.getElementById('document');
+  const err = document.getElementById('error');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const paths = () => [...tree.querySelectorAll('.tree-row')].map(r => r.dataset.path);
+  const row = path => [...tree.querySelectorAll('.tree-row')].find(r => r.dataset.path === path);
+  const savedNames = () => [...document.querySelectorAll('#saved .saved-row .filename')].map(e => e.textContent);
+  async function waitFor(cond, ms = 8000) {
+    for (let t = 0; t < ms; t += 20) {
+      if (cond()) return true;
+      await sleep(20);
+    }
+    return cond();
+  }
+  const startUrl = location.href;
+
+  function common(problems, path) {
+    if (!err.textContent.includes('File not found: ' + path)) problems.push('error text: ' + err.textContent);
+    if (!doc.hidden) problems.push('document shown: ' + doc.textContent.slice(0, 80));
+    if (!document.getElementById('welcome').hidden) problems.push('welcome shown');
+    if (location.href !== startUrl) problems.push('url changed: ' + location.href);
+    if (!document.title.startsWith('File not found')) problems.push('title: ' + document.title);
+    if (!savedNames().includes('notes') || !savedNames().includes('other')) problems.push('saved folders: ' + savedNames().join(', '));
+  }
+
+  const scenarios = {
+    // The tree of the saved folder holding the file stays, with the missing
+    // file's folders expanded.
+    async nested(problems) {
+      const ok = await waitFor(() => !err.hidden && paths().includes('sub/deep/c.md'));
+      if (!ok) problems.push('tree: ' + paths().join(', ') + ' error=' + err.textContent);
+      for (const p of ['README.md', 'a.md', 'sub', 'sub/b.md', 'sub/deep']) if (!paths().includes(p)) problems.push('row missing: ' + p);
+      if (row('sub')?.getAttribute('aria-expanded') !== 'true') problems.push('sub not expanded');
+      if (document.getElementById('folderName').textContent !== 'notes') problems.push('folder: ' + document.getElementById('folderName').textContent);
+      if (tree.querySelector('.tree-row.active')) problems.push('a row is marked active');
+      common(problems, '/home/me/notes/sub/deep/gone.md');
+    },
+
+    // A top-level missing file: only the top level is listed.
+    async top(problems) {
+      if (!await waitFor(() => !err.hidden && paths().includes('README.md'))) problems.push('tree: ' + paths().join(', '));
+      if (row('sub')?.getAttribute('aria-expanded') !== 'false') problems.push('sub expanded');
+      common(problems, '/home/me/notes/gone.md');
+    },
+
+    // Its folder is gone too: the folders that still exist are shown.
+    async 'folder-gone'(problems) {
+      if (!await waitFor(() => !err.hidden && paths().includes('sub/b.md'))) problems.push('tree: ' + paths().join(', '));
+      common(problems, '/home/me/notes/sub/nope/gone.md');
+    },
+
+    // Not under any saved folder: the saved folders stay pickable.
+    async unsaved(problems) {
+      if (!await waitFor(() => !err.hidden && savedNames().length)) problems.push('error=' + err.textContent + ' saved=' + savedNames().join(', '));
+      if (!tree.textContent.includes('not in a saved folder')) problems.push('tree text: ' + tree.textContent);
+      if (paths().length) problems.push('rows: ' + paths().join(', '));
+      common(problems, '/home/me/elsewhere/x.md');
+    },
+  };
+
+  const caseId = new URLSearchParams(location.search).get('case');
+  try {
+    const problems = [];
+    const run = scenarios[caseId];
+    if (!run) problems.push('unknown case: ' + caseId);
+    else await run(problems);
+    cases.push({ name: 'missing:' + (caseId || 'missing'), problems });
+  } catch (e) {
+    cases.push({ name: 'missing:' + (caseId || 'missing'), problems: [String(e && e.stack || e)] });
+  }
+  const out = document.createElement('pre');
+  out.id = 'result';
+  out.textContent = JSON.stringify({ cases });
+  document.body.appendChild(out);
+})();
+</script>
+</body>
+</html>

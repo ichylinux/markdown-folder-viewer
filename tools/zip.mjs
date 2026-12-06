@@ -27,6 +27,7 @@ export function checkManifestRefs(manifest, files) {
   Object.values(manifest.action?.default_icon ?? {}).forEach(add);
   add(manifest.action?.default_popup);
   add(manifest.options_ui?.page);
+  add(manifest.background?.service_worker);
   for (const cs of manifest.content_scripts ?? []) {
     (cs.js ?? []).forEach(add);
     (cs.css ?? []).forEach(add);

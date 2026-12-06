@@ -8,6 +8,8 @@
 //                           one refresh scenario per page load
 //   test/dom/refresh-embedded.html
 //                           pane does not use the plain viewer's missing-file error
+//   test/dom/missing.html?case=<name>&missing=<file URL>
+//                           viewer page for a missing file:// Markdown page
 //
 //   node tools/test-dom.mjs                 # skips with a notice without Chrome
 //   REQUIRE_DOM=1 node tools/test-dom.mjs   # fail instead of skipping (CI)
@@ -106,6 +108,14 @@ const refreshCases = [
   'filter-kept',
 ];
 
+// Each missing-file scenario: the file:// URL background.js redirected from.
+const missingCases = {
+  nested: 'file:///home/me/notes/sub/deep/gone.md',
+  top: 'file:///home/me/notes/gone.md',
+  'folder-gone': 'file:///home/me/notes/sub/nope/gone.md',
+  unsaved: 'file:///home/me/elsewhere/x.md',
+};
+
 for (const file of [
   'sanitize.html',
   'page.html',
@@ -113,6 +123,7 @@ for (const file of [
   'mermaid.html',
   ...refreshCases.map((name) => 'refresh.html?case=' + name),
   'refresh-embedded.html?page=' + encodeURIComponent('file:///notes/README.md'),
+  ...Object.entries(missingCases).map(([name, url]) => 'missing.html?case=' + name + '&missing=' + encodeURIComponent(url)),
 ]) {
   const report = runPage(chrome, file);
   const cases = report.cases || [];
