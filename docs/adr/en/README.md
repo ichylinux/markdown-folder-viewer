@@ -1,0 +1,32 @@
+# ADR index
+
+List of genres and ADRs. Status and location are generated from the files in this directory. Do not edit by hand.
+
+| Genre | ADR | Heading | Status | Location |
+| --- | --- | --- | --- | --- |
+| ADR translation | [ADR-001](adr-translation.md#adr-001-the-canonical-text-is-japanese-and-english-is-a-translation-with-no-note-on-the-english-files) | The canonical text is Japanese and English is a translation, with no note on the English files | accepted | adr-translation.md |
+| ADR translation | [ADR-002](adr-translation.md#adr-002-the-canonical-language-translation-language-and-destination-live-in-the-project-configuration) | The canonical language, translation language, and destination live in the project configuration | accepted | adr-translation.md |
+| Folder tree | [ADR-001](file-tree.md#adr-001-on-deletion-do-not-fall-back-to-a-readme-always-show-an-error-with-the-reason) | On deletion, do not fall back to a README; always show an error with the reason | accepted | file-tree.md |
+| Folder tree | [ADR-002](file-tree.md#adr-002-the-file-in-the-address-bar-stays-as-the-deleted-path) | The `file` in the address bar stays as the deleted path | accepted | file-tree.md |
+| Folder tree | [ADR-003](file-tree.md#adr-003-scope-is-limited-to-the-normal-non-embedded-viewer) | Scope is limited to the normal (non-embedded) viewer | accepted | file-tree.md |
+| Folder tree | [ADR-004](file-tree.md#adr-004-do-not-add-a-deletion-specific-notification-toast-banner-or-dialog) | Do not add a deletion-specific notification (toast, banner, or dialog) | accepted | file-tree.md |
+| Folder tree | [ADR-005](file-tree.md#adr-005-treat-a-folder-read-failure-as-a-deletion-only-for-notfounderror) | Treat a folder read failure as a deletion only for `NotFoundError` | accepted | file-tree.md |
+| Mermaid renderer | [ADR-001](mermaid.md#adr-001-drop-line-based-regular-expressions-and-put-a-zero-dependency-in-house-pipeline-lexer--parser--ast--layout--svg-in-a-new-module) | Drop line-based regular expressions and put a zero-dependency in-house pipeline (lexer / parser / AST / layout / svg) in a new module | accepted | mermaid.md |
+| Mermaid renderer | [ADR-002](mermaid.md#adr-002-limit-the-scope-to-a-subset-of-statediagram-v2-and-for-out-of-scope-syntax-fall-back-to-showing-the-whole-diagram-as-source) | Limit the scope to a subset of `stateDiagram-v2`, and for out-of-scope syntax fall back to showing the whole diagram as source | accepted | mermaid.md |
+| Mermaid renderer | [ADR-003](mermaid.md#adr-003-the-parse-failure-note-goes-only-on-diagrams-recognized-as-state-diagrams-a-single-line-未対応の-mermaid-記法です（n-行目）-placed-right-before-the-pre) | The parse-failure note goes only on "diagrams recognized as state diagrams": a single line `未対応の Mermaid 記法です（N 行目）` placed right before the `<pre>` | accepted | mermaid.md |
+| Mermaid renderer | [ADR-004](mermaid.md#adr-004-add-no-runtime-dependencies-no-cdn-no-added-npm-packages-and-no-mermaid-source-brought-in-and-do-not-change-the-csp) | Add no runtime dependencies (no CDN, no added npm packages, and no mermaid source brought in), and do not change the CSP | accepted | mermaid.md |
+| Mermaid renderer | [ADR-005](mermaid.md#adr-005-make-the-return-value-contract-three-values--svg----line---null-mapping-the-kind-of-failure-onto-the-callers-branches) | Make the return-value contract three values, `{ svg }` / `{ line }` / `null`, mapping the kind of failure onto the caller's branches | accepted | mermaid.md |
+| Release | [ADR-001](release.md#adr-001-the-version-is-141-patch) | The version is `1.4.1` (patch) | accepted | release.md |
+| Release | [ADR-002](release.md#adr-002-two-commits-the-feature-and-release-141-with-the-tag-on-the-release-commit) | Two commits, the feature and `Release 1.4.1`, with the tag on the Release commit | accepted | release.md |
+| Release | [ADR-003](release.md#adr-003-split-the-changelogs-141-section-into--added-and--fixed) | Split the CHANGELOG's 1.4.1 section into `### Added` and `### Fixed` | accepted | release.md |
+| Release | [ADR-004](release.md#adr-004-the-release-consistency-test-looks-at-the-commit-the-tag-points-to-not-head) | The release consistency test looks at "the commit the tag points to", not HEAD | accepted | release.md |
+| Release | [ADR-005](release.md#adr-005-a-missing-tag-is-skipped-by-default-it-is-required-only-when-require_tag1) | A missing tag is skipped by default; it is required only when `REQUIRE_TAG=1` | accepted | release.md |
+| Release | [ADR-006](release.md#adr-006-do-not-amend-the-existing-two-commits-stack-fixes-as-additional-commits) | Do not amend the existing two commits; stack fixes as additional commits | accepted | release.md |
+| Release | [ADR-007](release.md#adr-007-the-push-is-a-one-time-approval-limited-to-main-and-v140--v141) | The push is a one-time approval limited to `main` and `v1.4.0` / `v1.4.1` | accepted | release.md |
+| Release | [ADR-008](release.md#adr-008-the-version-is-150-minor) | The version is `1.5.0` (minor) | accepted | release.md |
+| Release | [ADR-009](release.md#adr-009-stop-at-the-commit-and-the-annotated-tag-do-not-push) | Stop at the commit and the annotated tag; do not push | accepted | release.md |
+| Release | [ADR-010](release.md#adr-010-do-not-include-the-low-severity-handoff-items-from-the-previous-retro-this-time) | Do not include the low-severity handoff items from the previous RETRO this time | accepted | release.md |
+| Release | [ADR-011](release.md#adr-011-add-first-appears-in-this-version-to-a-first-appearance-feature-and-split-permission-additions-into--changed) | Add "first appears in this version" to a first-appearance feature, and split permission additions into `### Changed` | accepted | release.md |
+| Release | [ADR-012](release.md#adr-012-do-not-append-to-the-changelogs-unreleased) | Do not append to the CHANGELOG's Unreleased | accepted | release.md |
+| Testing | [ADR-001](testing.md#adr-001-tests-use-generic-subject-matter-only-the-node-layer-calls-rendering-functions-directly-with-a-stub-dom-and-e2e-runs-the-real-path-from-a-markdown-fence) | Tests use generic subject matter only. The node layer calls rendering functions directly with a stub DOM, and e2e runs the real path from a Markdown fence | accepted | testing.md |
+| Testing | [ADR-002](testing.md#adr-002-dom-tests-are-split-into-one-scenario-per-page-case-and-blob-reads-are-removed-from-the-fixtures) | DOM tests are split into one scenario per page (`?case=`), and Blob reads are removed from the fixtures | accepted | testing.md |

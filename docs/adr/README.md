@@ -1,9 +1,13 @@
+[English](en/README.md)
+
 # ADR 索引
 
 ジャンルと ADR の一覧。状態と所在はこのディレクトリのファイルから作る。手で編集しない。
 
 | ジャンル | ADR | 見出し | 状態 | 所在 |
 | --- | --- | --- | --- | --- |
+| ADR 翻訳 | [ADR-001](adr-translation.md#adr-001-正典は日本語、英語は翻訳とし、英語版のファイルに注記を付けない) | 正典は日本語、英語は翻訳とし、英語版のファイルに注記を付けない | accepted | adr-translation.md |
+| ADR 翻訳 | [ADR-002](adr-translation.md#adr-002-正典言語・翻訳言語・保存先はプロジェクトの設定に持たせる) | 正典言語・翻訳言語・保存先はプロジェクトの設定に持たせる | accepted | adr-translation.md |
 | フォルダツリー | [ADR-001](file-tree.md#adr-001-削除時に-readme-へフォールバックせず、常に理由つきエラーを出す) | 削除時に README へフォールバックせず、常に理由つきエラーを出す | accepted | file-tree.md |
 | フォルダツリー | [ADR-002](file-tree.md#adr-002-アドレスバーの-file-は削除されたパスのまま残す) | アドレスバーの `file` は削除されたパスのまま残す | accepted | file-tree.md |
 | フォルダツリー | [ADR-003](file-tree.md#adr-003-適用範囲は通常ビューア（非埋め込み）だけにする) | 適用範囲は通常ビューア（非埋め込み）だけにする | accepted | file-tree.md |
