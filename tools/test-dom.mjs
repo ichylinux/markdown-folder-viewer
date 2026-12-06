@@ -4,7 +4,10 @@
 //   test/dom/page.html      the file:// content script (page.js) end to end
 //   test/dom/focus.html     keyboard focus on the reading surface
 //   test/dom/mermaid.html   built-in state diagrams and flowchart regression
-//   test/dom/refresh.html   folder tree picks up files added or removed on disk
+//   test/dom/refresh.html?case=<name>
+//                           one refresh scenario per page load
+//   test/dom/refresh-embedded.html
+//                           pane does not use the plain viewer's missing-file error
 //
 //   node tools/test-dom.mjs                 # skips with a notice without Chrome
 //   REQUIRE_DOM=1 node tools/test-dom.mjs   # fail instead of skipping (CI)
@@ -36,7 +39,10 @@ const unescapeHtml = (s) => s
   .replace(/&#39;/g, "'")
   .replace(/&amp;/g, '&');
 
-function runPage(chrome, file) {
+function runPage(chrome, entry) {
+  const q = entry.indexOf('?');
+  const file = q === -1 ? entry : entry.slice(0, q);
+  const query = q === -1 ? '' : entry.slice(q);
   const profile = mkdtempSync(join(tmpdir(), 'mfv-dom-'));
   const args = [
     '--headless=new',
@@ -46,9 +52,9 @@ function runPage(chrome, file) {
     '--no-first-run',
     '--no-default-browser-check',
     '--user-data-dir=' + profile,
-    '--virtual-time-budget=8000',
+    '--virtual-time-budget=20000',
     '--dump-dom',
-    'file://' + join(ROOT, 'test', 'dom', file),
+    'file://' + join(ROOT, 'test', 'dom', file) + query,
   ];
   const run = spawnSync(chrome, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   rmSync(profile, { recursive: true, force: true });
@@ -83,7 +89,31 @@ if (!chrome) {
 
 let failed = 0, total = 0;
 
-for (const file of ['sanitize.html', 'page.html', 'focus.html', 'mermaid.html', 'refresh.html']) {
+// Each refresh scenario is its own page load. One case must not leave the
+// folder, the open document, or a timed-out wait for the next case.
+const refreshCases = [
+  'initial',
+  'focus-adds',
+  'observer-removes',
+  'other-file-removed',
+  'temporary-read-failure',
+  'other-folder-removed',
+  'open-file-removed',
+  'error-then-other-file',
+  'open-folder-removed',
+  'modified-ignored',
+  'folder-removed',
+  'filter-kept',
+];
+
+for (const file of [
+  'sanitize.html',
+  'page.html',
+  'focus.html',
+  'mermaid.html',
+  ...refreshCases.map((name) => 'refresh.html?case=' + name),
+  'refresh-embedded.html?page=' + encodeURIComponent('file:///notes/README.md'),
+]) {
   const report = runPage(chrome, file);
   const cases = report.cases || [];
   const failures = cases.filter((c) => c.problems.length);

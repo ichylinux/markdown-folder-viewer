@@ -28,7 +28,8 @@
 // A minimal in-memory stand-in for FileSystemDirectoryHandle / FileHandle.
 class FakeFile {
   constructor(name, text = '# ' + name) { this.kind = 'file'; this.name = name; this.text = text; }
-  async getFile() { return new File([this.text], this.name); }
+  // viewer.js only calls text(). A real Blob read stalls under virtual time.
+  async getFile() { return { text: async () => this.text }; }
   async isSameEntry(other) { return other === this; }
   async queryPermission() { return 'granted'; }
 }
@@ -38,9 +39,11 @@ class FakeDir {
     this.name = name;
     this.kids = new Map(kids.map(k => [k.name, k]));
     this.gone = false;
+    this.unreadable = false;
   }
   async *entries() {
     if (this.gone) throw new DOMException('gone', 'NotFoundError');
+    if (this.unreadable) throw new DOMException('unreadable', 'NotReadableError');
     for (const [name, kid] of this.kids) yield [name, kid];
   }
   async getFileHandle(name) {
@@ -84,10 +87,13 @@ window.FileSystemObserver = class {
 (async () => {
   const cases = [];
   const tree = document.getElementById('tree');
+  const doc = document.getElementById('document');
+  const err = document.getElementById('error');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const paths = () => [...tree.querySelectorAll('.tree-row')].map(r => r.dataset.path);
   const row = path => [...tree.querySelectorAll('.tree-row')].find(r => r.dataset.path === path);
-  async function waitFor(cond, ms = 2000) {
+  const fileParam = () => new URLSearchParams(location.search).get('file');
+  async function waitFor(cond, ms = 8000) {
     for (let t = 0; t < ms; t += 20) {
       if (cond()) return true;
       await sleep(20);
@@ -95,74 +101,207 @@ window.FileSystemObserver = class {
     return cond();
   }
   const focusWindow = () => window.dispatchEvent(new Event('focus'));
+  const readmeOpen = () => err.hidden && !doc.hidden && doc.textContent.includes('README') && fileParam() === 'README.md';
 
-  const init = [];
-  if (!await waitFor(() => paths().includes('a.md'))) init.push('initial tree: ' + paths().join(', '));
-  if (paths().includes('other.txt')) init.push('non-Markdown file listed');
-  if (observers.length !== 1) init.push('observers: ' + observers.length);
-  else {
-    const w = observers[0].watching[0];
-    if (w?.handle !== root || !w.options?.recursive) init.push('root is not observed recursively');
+  async function waitTree() {
+    return waitFor(() => paths().includes('a.md') && paths().includes('README.md') && paths().includes('sub'));
   }
-  cases.push({ name: 'refresh:initial', problems: init });
 
-  row('sub').click();
-  await waitFor(() => paths().includes('sub/b.md'));
+  async function expandSub(problems) {
+    if (!paths().includes('sub/b.md')) row('sub')?.click();
+    if (!await waitFor(() => paths().includes('sub/b.md') && row('sub')?.getAttribute('aria-expanded') === 'true')) {
+      problems.push('sub/b.md missing: ' + paths().join(', '));
+      return false;
+    }
+    return true;
+  }
 
-  // New files in the root and in an expanded folder appear on focus.
-  const focus = [];
-  root.add(new FakeFile('new.md'));
-  sub.add(new FakeFile('c.md'));
-  focusWindow();
-  if (!await waitFor(() => paths().includes('new.md') && paths().includes('sub/c.md'))) focus.push('tree after focus: ' + paths().join(', '));
-  if (row('sub')?.getAttribute('aria-expanded') !== 'true') focus.push('expanded folder collapsed');
-  if (document.getElementById('fileCount').textContent !== '5 files') focus.push('count: ' + document.getElementById('fileCount').textContent);
-  cases.push({ name: 'refresh:focus-adds', problems: focus });
+  // Click, then wait until the reader and the address bar both show that file.
+  async function openRow(path, snippet, problems, label) {
+    const target = row(path);
+    if (!target) {
+      problems.push(label + ' row missing: ' + paths().join(', '));
+      return false;
+    }
+    target.click();
+    const ok = await waitFor(() => err.hidden && !doc.hidden && doc.textContent.includes(snippet) && fileParam() === path);
+    if (!ok) problems.push(label + ': ' + doc.textContent.slice(0, 80) + ' ' + location.search);
+    return ok;
+  }
 
-  // A non-modified observer record refreshes; deletions disappear and the
-  // focused row keeps focus.
-  const observed = [];
-  row('README.md').focus();
-  root.remove('a.md');
-  observers[0].callback([{ type: 'disappeared', relativePathComponents: ['a.md'] }]);
-  if (!await waitFor(() => !paths().includes('a.md'))) observed.push('deleted file still listed');
-  if (document.activeElement?.dataset?.path !== 'README.md') observed.push('focus lost: ' + document.activeElement?.outerHTML?.slice(0, 80));
-  cases.push({ name: 'refresh:observer-removes', problems: observed });
+  const scenarios = {
+    async initial(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (paths().includes('other.txt')) problems.push('non-Markdown file listed');
+      const watched = await waitFor(() => observers.length === 1 && observers[0].watching[0]);
+      if (!watched || observers.length !== 1) problems.push('observers: ' + observers.length);
+      else {
+        const w = observers[0].watching[0];
+        if (w?.handle !== root || !w.options?.recursive) problems.push('root is not observed recursively');
+      }
+    },
 
-  // Content edits do not rescan.
-  const modified = [];
-  root.add(new FakeFile('later.md'));
-  observers[0].callback([{ type: 'modified', relativePathComponents: ['README.md'] }]);
-  await sleep(500);
-  if (paths().includes('later.md')) modified.push('a modified record rescanned the tree');
-  document.dispatchEvent(new Event('visibilitychange'));
-  if (!await waitFor(() => paths().includes('later.md'))) modified.push('visibilitychange did not rescan');
-  cases.push({ name: 'refresh:modified-ignored', problems: modified });
+    // New files in the root and in an expanded folder appear on focus.
+    async 'focus-adds'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await expandSub(problems)) return;
+      root.add(new FakeFile('new.md'));
+      sub.add(new FakeFile('c.md'));
+      focusWindow();
+      if (!await waitFor(() => paths().includes('new.md') && paths().includes('sub/c.md'))) problems.push('tree after focus: ' + paths().join(', '));
+      if (row('sub')?.getAttribute('aria-expanded') !== 'true') problems.push('expanded folder collapsed');
+      if (document.getElementById('fileCount').textContent !== '5 files') problems.push('count: ' + document.getElementById('fileCount').textContent);
+    },
 
-  // A removed folder drops with its loaded children.
-  const removed = [];
-  root.remove('sub');
-  focusWindow();
-  if (!await waitFor(() => !paths().some(p => p === 'sub' || p.startsWith('sub/')))) removed.push('removed folder still listed: ' + paths().join(', '));
-  root.add(new FakeDir('sub', [new FakeFile('fresh.md')]));
-  focusWindow();
-  await waitFor(() => paths().includes('sub'));
-  if (row('sub')?.getAttribute('aria-expanded') !== 'false') removed.push('re-created folder came back expanded');
-  if (paths().includes('sub/b.md')) removed.push('stale child of the removed folder');
-  cases.push({ name: 'refresh:folder-removed', problems: removed });
+    // A non-modified observer record refreshes; deletions disappear and the
+    // focused row keeps focus.
+    async 'observer-removes'(problems) {
+      if (!await waitFor(readmeOpen)) problems.push('readme was not open: ' + location.search);
+      row('README.md')?.focus();
+      root.remove('a.md');
+      observers[0].callback([{ type: 'disappeared', relativePathComponents: ['a.md'] }]);
+      if (!await waitFor(() => !paths().includes('a.md'))) problems.push('deleted file still listed');
+      if (document.activeElement?.dataset?.path !== 'README.md') problems.push('focus lost: ' + document.activeElement?.outerHTML?.slice(0, 80));
+    },
 
-  // The filter still applies to refreshed entries.
-  const filter = [];
-  const search = document.getElementById('search');
-  search.value = 'later';
-  search.dispatchEvent(new Event('input'));
-  root.add(new FakeFile('zzz.md'));
-  focusWindow();
-  await sleep(300);
-  if (paths().includes('zzz.md')) filter.push('filtered-out file shown after refresh');
-  if (!paths().includes('later.md')) filter.push('matching file missing');
-  cases.push({ name: 'refresh:filter-kept', problems: filter });
+    // The open document is README, so deleting a.md must not replace it.
+    async 'other-file-removed'(problems) {
+      if (!await waitFor(readmeOpen)) problems.push('readme was not open: ' + doc.textContent.slice(0, 80) + ' ' + location.search);
+      if (fileParam() !== 'README.md') problems.push('file before other delete: ' + location.search);
+      root.remove('a.md');
+      observers[0].callback([{ type: 'disappeared', relativePathComponents: ['a.md'] }]);
+      if (!await waitFor(() => !paths().includes('a.md'))) problems.push('deleted file still listed: ' + paths().join(', '));
+      if (!err.hidden) problems.push('error shown for a file that was not open: ' + err.textContent);
+      if (doc.hidden || !doc.textContent.includes('README')) problems.push('readme document lost: ' + doc.textContent.slice(0, 80));
+      if (fileParam() !== 'README.md') problems.push('file after other delete: ' + location.search);
+    },
 
+    // A temporary listing failure is not a deletion: the open document, the
+    // address bar, and the loaded tree row all stay.
+    async 'temporary-read-failure'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await expandSub(problems)) return;
+      if (!await openRow('sub/b.md', 'b.md', problems, 'b.md did not open')) return;
+      sub.unreadable = true;
+      root.add(new FakeFile('seen.md'));
+      focusWindow();
+      if (!await waitFor(() => paths().includes('seen.md'))) problems.push('unreadable folder was not rescanned: ' + paths().join(', '));
+      if (!paths().includes('sub/b.md')) problems.push('unreadable folder dropped from tree: ' + paths().join(', '));
+      if (row('sub')?.getAttribute('aria-expanded') !== 'true') problems.push('unreadable folder collapsed');
+      if (document.getElementById('fileCount').textContent !== '4 files') problems.push('count: ' + document.getElementById('fileCount').textContent);
+      if (!err.hidden) problems.push('temporary read failure shown as missing: ' + err.textContent);
+      if (doc.hidden || !doc.textContent.includes('b.md')) problems.push('document lost on temporary failure: ' + doc.textContent.slice(0, 80));
+      if (fileParam() !== 'sub/b.md') problems.push('file after temporary failure: ' + location.search);
+    },
+
+    // A folder that is not holding the open document can disappear without
+    // replacing the document.
+    async 'other-folder-removed'(problems) {
+      if (!await waitFor(readmeOpen)) problems.push('readme not open before folder delete: ' + location.search);
+      root.remove('sub');
+      focusWindow();
+      if (!await waitFor(() => !paths().some(p => p === 'sub' || p.startsWith('sub/')))) problems.push('removed folder still listed: ' + paths().join(', '));
+      if (!err.hidden) problems.push('error shown for a folder that was not open: ' + err.textContent);
+      if (doc.hidden || !doc.textContent.includes('README')) problems.push('readme document lost: ' + doc.textContent.slice(0, 80));
+      if (fileParam() !== 'README.md') problems.push('file after folder delete: ' + location.search);
+    },
+
+    // The open file itself disappearing replaces the document with an error
+    // and leaves the address bar on that path.
+    async 'open-file-removed'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await openRow('a.md', 'a.md', problems, 'a.md did not open')) return;
+      if (fileParam() !== 'a.md') problems.push('file before delete: ' + location.search);
+      root.remove('a.md');
+      focusWindow();
+      if (!await waitFor(() => !paths().includes('a.md') && !err.hidden)) problems.push('error not shown; tree: ' + paths().join(', '));
+      if (!err.textContent.includes('Something went wrong')) problems.push('heading: ' + err.textContent);
+      if (!err.textContent.includes('File not found: a.md is no longer in this folder.')) problems.push('error text: ' + err.textContent);
+      if (!doc.hidden) problems.push('document still visible');
+      if (!doc.hidden && doc.textContent.includes('README')) problems.push('readme replaced the deleted file');
+      if (fileParam() !== 'a.md') problems.push('file after delete: ' + location.search);
+      if (!paths().includes('README.md')) problems.push('readme dropped from tree');
+      if (!document.getElementById('welcome').hidden) problems.push('welcome shown');
+    },
+
+    // Opening another file after that error clears it and shows the new document.
+    async 'error-then-other-file'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await openRow('a.md', 'a.md', problems, 'a.md did not open')) return;
+      root.remove('a.md');
+      focusWindow();
+      if (!await waitFor(() => !paths().includes('a.md') && !err.hidden && doc.hidden)) problems.push('error not shown before resume; tree: ' + paths().join(', '));
+      row('README.md')?.click();
+      if (!await waitFor(() => err.hidden && !doc.hidden && fileParam() === 'README.md')) problems.push('did not resume: hidden=' + err.hidden + '/' + doc.hidden + ' ' + location.search);
+      if (doc.hidden || !doc.textContent.includes('README')) problems.push('readme document: ' + doc.textContent.slice(0, 80));
+    },
+
+    // Removing the folder that holds the open file uses the same error.
+    async 'open-folder-removed'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await expandSub(problems)) return;
+      if (!await openRow('sub/b.md', 'b.md', problems, 'b.md did not open')) return;
+      if (fileParam() !== 'sub/b.md') problems.push('file before folder delete: ' + location.search);
+      root.remove('sub');
+      focusWindow();
+      if (!await waitFor(() => !paths().some(p => p === 'sub' || p.startsWith('sub/')) && !err.hidden)) problems.push('folder delete did not error; tree: ' + paths().join(', '));
+      if (!err.textContent.includes('File not found: sub/b.md is no longer in this folder.')) problems.push('error text: ' + err.textContent);
+      if (!doc.hidden) problems.push('document still visible');
+      if (fileParam() !== 'sub/b.md') problems.push('file after folder delete: ' + location.search);
+    },
+
+    // Content edits do not rescan.
+    async 'modified-ignored'(problems) {
+      if (!await waitFor(() => observers.length === 1 && observers[0].watching.length)) problems.push('observer missing');
+      root.add(new FakeFile('later.md'));
+      observers[0].callback([{ type: 'modified', relativePathComponents: ['README.md'] }]);
+      await sleep(500);
+      if (paths().includes('later.md')) problems.push('a modified record rescanned the tree');
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (!await waitFor(() => paths().includes('later.md'))) problems.push('visibilitychange did not rescan');
+    },
+
+    // A removed folder drops with its loaded children.
+    async 'folder-removed'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      if (!await expandSub(problems)) return;
+      root.remove('sub');
+      focusWindow();
+      if (!await waitFor(() => !paths().some(p => p === 'sub' || p.startsWith('sub/')))) problems.push('removed folder still listed: ' + paths().join(', '));
+      root.add(new FakeDir('sub', [new FakeFile('fresh.md')]));
+      focusWindow();
+      if (!await waitFor(() => paths().includes('sub'))) problems.push('sub did not return: ' + paths().join(', '));
+      if (row('sub')?.getAttribute('aria-expanded') !== 'false') problems.push('re-created folder came back expanded');
+      if (paths().includes('sub/b.md')) problems.push('stale child of the removed folder');
+    },
+
+    // The filter still applies to refreshed entries.
+    async 'filter-kept'(problems) {
+      if (!await waitTree()) problems.push('initial tree: ' + paths().join(', '));
+      root.add(new FakeFile('later.md'));
+      focusWindow();
+      if (!await waitFor(() => paths().includes('later.md'))) problems.push('later.md did not appear: ' + paths().join(', '));
+      const search = document.getElementById('search');
+      search.value = 'later';
+      search.dispatchEvent(new Event('input'));
+      root.add(new FakeFile('zzz.md'));
+      focusWindow();
+      if (!await waitFor(() => document.getElementById('fileCount').textContent === '4 files')) problems.push('refresh did not finish: ' + document.getElementById('fileCount').textContent);
+      if (paths().includes('zzz.md')) problems.push('filtered-out file shown after refresh');
+      if (!paths().includes('later.md')) problems.push('matching file missing');
+    },
+  };
+
+  const caseId = new URLSearchParams(location.search).get('case');
+  try {
+    const problems = [];
+    const run = scenarios[caseId];
+    if (!run) problems.push('unknown case: ' + caseId);
+    else await run(problems);
+    cases.push({ name: 'refresh:' + (caseId || 'missing'), problems });
+  } catch (e) {
+    cases.push({ name: 'refresh:' + (caseId || 'missing'), problems: [String(e && e.stack || e)] });
+  }
   const out = document.createElement('pre');
   out.id = 'result';
   out.textContent = JSON.stringify({ cases });

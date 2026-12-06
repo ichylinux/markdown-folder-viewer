@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refresh-embedded</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<!-- Same structure as viewer.html. Opened with ?page= so viewer.js stays in pane mode. -->
+<main class="layout">
+  <aside class="sidebar">
+    <div id="saved" class="saved" hidden></div>
+    <div class="sidebar-head">
+      <strong id="folderName"></strong>
+      <span id="fileCount"></span>
+    </div>
+    <p id="locationNote" class="location-note" hidden></p>
+    <div class="sidebar-filter"><input id="search" type="search"></div>
+    <nav id="tree"></nav>
+  </aside>
+  <section class="reader">
+    <div id="welcome" class="welcome"></div>
+    <div id="error" class="welcome" hidden></div>
+    <article id="document" class="markdown-body" hidden></article>
+  </section>
+</main>
+<script>
+class FakeFile {
+  constructor(name, text = '# ' + name) { this.kind = 'file'; this.name = name; this.text = text; }
+  async getFile() { return new File([this.text], this.name); }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+}
+class FakeDir {
+  constructor(name, kids = []) {
+    this.kind = 'directory';
+    this.name = name;
+    this.kids = new Map(kids.map(k => [k.name, k]));
+    this.gone = false;
+  }
+  async *entries() {
+    if (this.gone) throw new DOMException('gone', 'NotFoundError');
+    for (const [name, kid] of this.kids) yield [name, kid];
+  }
+  async getFileHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'file') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async getDirectoryHandle(name) {
+    const kid = this.kids.get(name);
+    if (!kid || kid.kind !== 'directory') throw new DOMException(name, 'NotFoundError');
+    return kid;
+  }
+  async isSameEntry(other) { return other === this; }
+  async queryPermission() { return 'granted'; }
+  remove(name) { const kid = this.kids.get(name); kid && (kid.gone = true); this.kids.delete(name); }
+}
+
+const root = new FakeDir('notes', [new FakeFile('README.md'), new FakeFile('a.md')]);
+
+window.MfvHandles = {
+  save: async () => {},
+  load: async (key = 'root') => (key === 'root' ? root : []),
+  permission: async () => true,
+};
+
+window.observers = [];
+window.FileSystemObserver = class {
+  constructor(callback) { this.callback = callback; this.watching = []; observers.push(this); }
+  async observe(handle, options) { this.watching.push({ handle, options }); }
+  disconnect() { this.disconnected = true; }
+};
+</script>
+<script src="../../markdown.js"></script>
+<script src="../../mermaid.js"></script>
+<script src="../../render.js"></script>
+<script src="../../viewer.js"></script>
+<script>
+(async () => {
+  const cases = [];
+  const tree = document.getElementById('tree');
+  const err = document.getElementById('error');
+  const doc = document.getElementById('document');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const paths = () => [...tree.querySelectorAll('.tree-row')].map(r => r.dataset.path);
+  async function waitFor(cond, ms = 2000) {
+    for (let t = 0; t < ms; t += 20) {
+      if (cond()) return true;
+      await sleep(20);
+    }
+    return cond();
+  }
+
+  const problems = [];
+  if (new URLSearchParams(location.search).get('page') !== 'file:///notes/README.md') problems.push('page param: ' + location.search);
+  if (!document.body.classList.contains('embedded')) problems.push('not embedded');
+  if (!await waitFor(() => paths().includes('README.md'))) problems.push('tree: ' + (tree.textContent || '').slice(0, 120));
+  const note = document.getElementById('locationNote');
+  const noteHidden = note.hidden;
+  const noteText = note.textContent;
+  const docHiddenBefore = doc.hidden;
+  root.remove('README.md');
+  window.dispatchEvent(new Event('focus'));
+  if (!await waitFor(() => !paths().includes('README.md'))) problems.push('deleted file still listed: ' + paths().join(', '));
+  if (!err.hidden) problems.push('error shown: ' + err.textContent);
+  if (err.textContent.includes('File not found')) problems.push('plain-viewer error in the pane: ' + err.textContent);
+  if (!docHiddenBefore) problems.push('document was visible before the delete');
+  if (!doc.hidden) problems.push('document visible in the pane');
+  if (note.hidden !== noteHidden || note.textContent !== noteText) problems.push('location note changed');
+  const params = new URLSearchParams(location.search);
+  if (params.get('page') !== 'file:///notes/README.md') problems.push('page changed: ' + location.search);
+  if (params.get('file')) problems.push('file param added: ' + location.search);
+  cases.push({ name: 'refresh:embedded-open-file-removed', problems });
+
+  const out = document.createElement('pre');
+  out.id = 'result';
+  out.textContent = JSON.stringify({ cases });
+  document.body.appendChild(out);
+})();
+</script>
+</body>
+</html>

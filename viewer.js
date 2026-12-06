@@ -353,12 +353,18 @@
       if (!dirs.has(path)) continue;
       const handle = dirHandles.get(path);
       let entries = null;
+      let missing = false;
       try {
         if (handle) entries = await listDir(handle);
-      } catch { /* gone or unreadable: handled below */ }
+      } catch (e) {
+        // A missing folder is gone. Any other failure can be temporary, so
+        // the loaded tree stays until a later scan can read it.
+        missing = !!(e && e.name === 'NotFoundError');
+      }
       if (gen !== treeGeneration) return; // the folder was switched meanwhile
       if (!entries) {
         if (path === '') return; // the root itself: keep what is shown
+        if (!missing) continue;
         dropDir(path);
         changed = true;
         continue;
@@ -378,6 +384,20 @@
     updateCount();
     saveExpanded();
     redrawTree();
+    await showMissingOpenFile();
+  }
+
+  // The open document's path left the loaded tree (deleted, or its folder
+  // did). The plain viewer says so and keeps the address bar on that path.
+  // The pane keeps its own missing-folder message. A listing can drop the
+  // path while the file is still readable, so the document stays unless the
+  // handle itself is gone.
+  async function showMissingOpenFile() {
+    if (embedded || !activePath || $('document').hidden || fileMap.has(activePath)) return;
+    const path = activePath;
+    if (await findHandle(path)) return;
+    if (path !== activePath || $('document').hidden || fileMap.has(path)) return;
+    showError('File not found: ' + path + ' is no longer in this folder.');
   }
 
   function sameEntries(a, b) {
