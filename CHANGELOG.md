@@ -8,6 +8,21 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
+### Added
+
+- The folder tree follows the folder on disk: Markdown files and folders created, renamed, or deleted outside Chrome appear without a reload. Already loaded levels are read again whenever the page or tab regains focus, and Chrome versions with `FileSystemObserver` also report changes while the page stays in front. Folders that send no change events (for example network shares) still update on focus.
+- A `file://` Markdown page that cannot be loaded because the file does not exist (a mistyped path, or the open file was deleted and the page reloaded) opens the viewer instead of Chrome's error page. It names the missing path and shows the saved folder that should contain it, with the missing file's existing folders expanded, plus the saved folders list, so another file can be picked. Going back shows Chrome's error page once instead of redirecting again (this version is where that recovery first appears).
+
+### Changed
+
+- The extension now declares the `webNavigation` permission. It is used only to notice those failed `file://` navigations (Chrome lists it as "Read your browsing history"); other navigations are ignored, and no network request is made.
+
+### Fixed
+
+- In the viewer, a file that is removed while it is open is reported as an error naming its path instead of silently opening another file (such as README).
+
 ## [1.4.1] - 2026-12-04
 
 ### Added
@@ -165,7 +180,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...v1.4.0
 [1.3.4]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.3...v1.3.4
