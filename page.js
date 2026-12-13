@@ -34,6 +34,7 @@
   }
   MfvRender.makeToc(parsed.headings, article);
   MfvRender.renderMermaid(article);
+  MfvRender.renderSyntaxHighlight(article);
 
   body.replaceChildren(pane, article);
   body.className = 'mfv-page';

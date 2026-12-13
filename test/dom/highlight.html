@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>highlight</title>
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../highlight.css">
+<script src="../../markdown.js"></script>
+<script src="../../mermaid.js"></script>
+<script src="../../code-highlight.js"></script>
+<script src="../../syntax-highlight.js"></script>
+<script src="../../render.js"></script>
+</head>
+<body>
+<pre id="result">not run</pre>
+<script>
+(() => {
+  const cases = [];
+
+  function mount(md) {
+    const rendered = MiniMarkdown.render(md);
+    const article = document.createElement('article');
+    article.className = 'markdown-body';
+    article.innerHTML = MiniMarkdown.sanitize(rendered.html);
+    document.body.appendChild(article);
+    MfvRender.renderMermaid(article);
+    MfvRender.renderSyntaxHighlight(article);
+    return article;
+  }
+
+  {
+    const problems = [];
+    const src = [
+      '```kotlin',
+      'fun greet(name: String) {',
+      '  println("hi")',
+      '}',
+      '```',
+      '',
+      '```',
+      'no lang',
+      '```',
+      '',
+      '```mermaid',
+      'graph TD',
+      '  A-->B',
+      '```',
+      '',
+      '```zzunknown',
+      'x = 1',
+      '```',
+    ].join('\n');
+    const article = mount(src);
+    const kotlin = article.querySelector('code.language-kotlin');
+    if (!kotlin) problems.push('kotlin block missing');
+    else if (!kotlin.querySelector('.mfv-sh-keyword')) problems.push('kotlin not highlighted');
+    const plain = [...article.querySelectorAll('pre > code')].find(c => c.textContent.trim() === 'no lang');
+    if (!plain) problems.push('plain block missing');
+    else if (plain.classList.contains('mfv-sh')) problems.push('plain block was highlighted');
+    const mermaidSrc = article.querySelector('[data-mermaid="1"] pre');
+    if (article.querySelector('[data-mermaid="1"] .mfv-sh')) problems.push('mermaid source highlighted');
+    const unknown = article.querySelector('code.language-zzunknown');
+    if (!unknown) problems.push('unknown lang block missing');
+    else if (unknown.classList.contains('mfv-sh')) problems.push('unknown language highlighted');
+    cases.push({ name: 'fence-highlight-policy', problems });
+    article.remove();
+  }
+
+  {
+    const problems = [];
+    const html = MiniMarkdown.sanitize('<pre><code class="language-js">&lt;img src=x onerror=alert(1)&gt;</code></pre>');
+    const article = document.createElement('article');
+    article.innerHTML = html;
+    MfvRender.renderSyntaxHighlight(article);
+    const code = article.querySelector('code.language-js');
+    if (!code) problems.push('code missing');
+    else {
+      const probe = document.createElement('div');
+      probe.innerHTML = code.innerHTML;
+      if (probe.querySelector('img,script,svg')) problems.push('highlight introduced active markup');
+      if (!code.textContent.includes('<img')) problems.push('source text was altered');
+    }
+    cases.push({ name: 'highlight-from-escaped-source', problems });
+    article.remove();
+  }
+
+  document.getElementById('result').textContent = JSON.stringify({ cases });
+})();
+</script>
+</body>
+</html>

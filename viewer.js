@@ -1,7 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const { save: saveHandle, load: loadHandle, permission } = MfvHandles;
-  const { makeToc, renderMermaid } = MfvRender;
+  const { makeToc, renderMermaid, renderSyntaxHighlight } = MfvRender;
   const reader = document.querySelector('.reader');
   const scrollKeeper = MfvRender.scrollKeeper(reader);
   let restoreScroll = MfvRender.isReload(); // only the first file shown after a reload
@@ -716,6 +716,7 @@
       makeToc(parsed.headings, article);
       resolveLinks(article, path);
       renderMermaid(article);
+      renderSyntaxHighlight(article);
       updateActive();
       scrollKeeper.track('mfv-scroll:' + path, article, restore || restoreScroll);
       restoreScroll = false;

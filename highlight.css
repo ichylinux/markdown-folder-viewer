@@ -1,0 +1,57 @@
+/* Token colours for in-house highlighter spans inside .markdown-body pre. */
+.markdown-body pre code.mfv-sh {
+  background: transparent;
+  padding: 0;
+}
+
+.markdown-body .mfv-sh-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.markdown-body .mfv-sh-keyword {
+  color: var(--hl-keyword, #cf222e);
+}
+
+.markdown-body .mfv-sh-string {
+  color: var(--hl-string, #0a3069);
+}
+
+.markdown-body .mfv-sh-number {
+  color: var(--hl-number, #0550ae);
+}
+
+.markdown-body .mfv-sh-name,
+.markdown-body .mfv-sh-tag {
+  color: var(--hl-name, #953800);
+}
+
+.markdown-body .mfv-sh-attr {
+  color: var(--hl-attr, #116329);
+}
+
+.markdown-body .mfv-sh-meta {
+  color: var(--hl-meta, #8250df);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hl-keyword: #ff7b72;
+    --hl-string: #a5d6ff;
+    --hl-number: #79c0ff;
+    --hl-name: #ffa657;
+    --hl-attr: #7ee787;
+    --hl-meta: #d2a8ff;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --hl-keyword: #cf222e;
+    --hl-string: #0a3069;
+    --hl-number: #0550ae;
+    --hl-name: #953800;
+    --hl-attr: #116329;
+    --hl-meta: #8250df;
+  }
+}

@@ -4,6 +4,7 @@
 //   test/dom/page.html      the file:// content script (page.js) end to end
 //   test/dom/focus.html     keyboard focus on the reading surface
 //   test/dom/mermaid.html   built-in state diagrams and flowchart regression
+//   test/dom/highlight.html syntax highlighting after sanitize
 //   test/dom/refresh.html?case=<name>
 //                           one refresh scenario per page load
 //   test/dom/refresh-embedded.html
@@ -121,6 +122,7 @@ for (const file of [
   'page.html',
   'focus.html',
   'mermaid.html',
+  'highlight.html',
   ...refreshCases.map((name) => 'refresh.html?case=' + name),
   'refresh-embedded.html?page=' + encodeURIComponent('file:///notes/README.md'),
   ...Object.entries(missingCases).map(([name, url]) => 'missing.html?case=' + name + '&missing=' + encodeURIComponent(url)),

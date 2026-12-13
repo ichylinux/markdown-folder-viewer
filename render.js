@@ -62,6 +62,10 @@ window.MfvRender = (() => {
     }
   }
 
+  function renderSyntaxHighlight(article) {
+    window.MfvHighlight?.highlightCodeBlocks(article);
+  }
+
   function renderMermaidNode(node, mermaid) {
     const pre = node.querySelector('pre');
     const src = pre ? pre.textContent : node.textContent;
@@ -377,5 +381,5 @@ window.MfvRender = (() => {
     handle.setAttribute('aria-valuenow', String(width()));
   }
 
-  return { makeToc, renderMermaid, isReload, scrollKeeper, focusReadingSurface, sidebarResizer };
+  return { makeToc, renderMermaid, renderSyntaxHighlight, isReload, scrollKeeper, focusReadingSurface, sidebarResizer };
 })();
