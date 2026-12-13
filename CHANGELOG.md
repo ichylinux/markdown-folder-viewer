@@ -8,6 +8,12 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
+### Added
+
+- Fenced code blocks with a supported language tag (for example `kotlin`, `javascript`, `xml`, `json`) are syntax-highlighted after sanitization using a small built-in highlighter (no third-party runtime or npm dependency); blocks without a tag, unknown languages, and `mermaid` fences are left plain.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
@@ -180,7 +186,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.3.4...v1.4.0
