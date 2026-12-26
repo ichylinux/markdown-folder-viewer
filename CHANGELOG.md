@@ -8,6 +8,12 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### Fixed
+
+- Long state and flowchart node labels in Mermaid diagrams wrap inside their box and are shown in full. State labels used to be cut with `…`, and flowchart labels were cut at 24 characters without any mark and could run past their fixed-width box.
+
 ## [1.6.0] - 2026-12-13
 
 ### Added
@@ -186,7 +192,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.0...v1.4.1
