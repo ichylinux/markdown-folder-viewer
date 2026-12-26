@@ -13,6 +13,7 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 ### Fixed
 
 - Long state and flowchart node labels in Mermaid diagrams wrap inside their box and are shown in full. State labels used to be cut with `…`, and flowchart labels were cut at 24 characters without any mark and could run past their fixed-width box.
+- A `file://` Markdown page without headings whose URL contains a bare `%` (for example `100%.md`) no longer stops setting up halfway: opening files from the sidebar, tree refresh, scroll restore, and keyboard focus work there again.
 
 ## [1.6.0] - 2026-12-13
 
