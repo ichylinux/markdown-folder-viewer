@@ -197,6 +197,41 @@
     cases.push({ name: 'flowchart:still-renders', problems });
   }
 
+  // Every label is shown in full inside its own box, and no boxes overlap.
+  function expectFlowLabelsFit(name, direction, labels) {
+    const problems = [];
+    const src = ['flowchart ' + direction, ...labels.map((label, i) => 'N' + i + '[' + label + ']')];
+    for (let i = 1; i < labels.length; i++) src.push('N' + (i - 1) + ' --> N' + i);
+    const svg = mount(src.join('\n')).querySelector('.mermaid-box svg');
+    if (!svg) problems.push('flowchart was not rendered');
+    else {
+      const texts = textsOf(svg);
+      if (texts.join('|') !== labels.join('|')) problems.push('labels: ' + texts.join(' | '));
+      const boxes = [];
+      for (const g of svg.querySelectorAll('g')) {
+        const ink = g.querySelector('text').getBBox();
+        const rect = g.querySelector('rect');
+        const box = rect.getBBox();
+        if (ink.x < box.x || ink.y < box.y || ink.x + ink.width > box.x + box.width || ink.y + ink.height > box.y + box.height) {
+          problems.push('text outside rect: ' + g.textContent);
+        }
+        if (!insideViewBox(svg, rect)) problems.push('rect outside viewBox: ' + g.textContent);
+        if (boxes.some(other => boxesOverlap(box, other))) problems.push('rects overlap: ' + g.textContent);
+        boxes.push(box);
+      }
+      for (const line of svg.querySelectorAll('line[marker-end]')) {
+        const from = line.getAttribute(direction === 'LR' ? 'x1' : 'y1');
+        const to = line.getAttribute(direction === 'LR' ? 'x2' : 'y2');
+        if (Number(to) - Number(from) < 20) problems.push('edge too short: ' + from + ' to ' + to);
+      }
+    }
+    cases.push({ name, problems });
+  }
+
+  const flowLabels = ['Start', 'セッショントーク PdM が ASK を書く', 'waiting for the reviewer to approve it', '遷移'.repeat(30), 'x'.repeat(80), 'End'];
+  expectFlowLabelsFit('flowchart:labels-td', 'TD', flowLabels);
+  expectFlowLabelsFit('flowchart:labels-lr', 'LR', flowLabels);
+
   function expectSource(name, src) {
     const problems = [];
     const article = mount(src);
@@ -274,9 +309,9 @@
       && a.y + a.height > b.y + slop;
   }
 
-  function expectStateNameFits(name, label) {
+  function expectStateNameFits(name, label, body = '') {
     const problems = [];
-    const article = mount('stateDiagram-v2\nstate "' + label + '" as A');
+    const article = mount('stateDiagram-v2\nstate "' + label + '" as A' + body);
     const svg = article.querySelector('.mermaid-box svg');
     if (!svg) problems.push('diagram was not rendered');
     else {
@@ -285,7 +320,11 @@
       const text = group && group.querySelector('text');
       if (!rect || !text || !text.textContent) problems.push('missing state label');
       else {
+        if (text.textContent !== label) problems.push('label cut: ' + text.textContent);
         const ink = text.getBBox();
+        for (const inner of [...svg.querySelectorAll('rect')].slice(1)) {
+          if (boxesOverlap(ink, inner.getBBox())) problems.push('label overlaps a child state');
+        }
         const box = rect.getBBox();
         const slop = 0.5;
         const inside = ink.width > 0
@@ -308,6 +347,8 @@
   expectStateNameFits('state:name-fw-5', '状態名です');
   expectStateNameFits('state:name-fw-15', '遷移'.repeat(15));
   expectStateNameFits('state:name-fw-30', '遷移'.repeat(30));
+  expectStateNameFits('state:name-mixed', 'セッショントーク（PdM が ASK を書く）');
+  expectStateNameFits('state:name-composite', 'セッショントーク（PdM が ASK を書く）', ' {\n  [*] --> B\n  B --> C: go\n}');
 
   {
     const problems = [];

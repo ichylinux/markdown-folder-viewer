@@ -268,9 +268,13 @@ window.MfvMermaid = (() => {
 
   // Overestimate of a 12px font so boxes and the viewBox contain the glyphs
   // (ASCII ~7px, other letters wider). Transition labels keep their full text.
-  // State labels share this estimate and are cut, with an ellipsis, once the
-  // estimate passes the box budget.
-  const STATE_LABEL_BUDGET = 190;
+  // State and flowchart node labels share this estimate and wrap onto further lines once the
+  // estimate passes the box budget; they are never cut.
+  const LABEL_BUDGET = 190;
+  const LABEL_LINE_HEIGHT = 16;
+  // Pieces a label may break between: a run of non-CJK text or one CJK
+  // character, kept with its opening/closing punctuation and trailing spaces.
+  const LABEL_PIECE = /[（「『【〔《〈［｛]*(?:[^\s\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\u3000-\u303f\uff00-\uffef]+|[^])[）」』】〕》〉］｝、。，．：；！？・ー…]*\s*/gu;
 
   function textWidth(label) {
     let width = 0;
@@ -278,22 +282,51 @@ window.MfvMermaid = (() => {
     return width + 8;
   }
 
-  function fittedLabel(label) {
-    if (textWidth(label) <= STATE_LABEL_BUDGET) return label;
-    const mark = '…';
-    const chars = [...label];
-    let lo = 0;
-    let hi = chars.length;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (textWidth(chars.slice(0, mid).join('') + mark) <= STATE_LABEL_BUDGET) lo = mid;
-      else hi = mid - 1;
+  // Joining the lines gives the label back: a space at a break stays at the
+  // end of its line.
+  function wrapLabel(label) {
+    if (textWidth(label) <= LABEL_BUDGET) return [label];
+    const lines = [];
+    let line = '';
+    const fits = text => textWidth(text.trimEnd()) <= LABEL_BUDGET;
+    const add = piece => {
+      if (line && !fits(line + piece)) {
+        lines.push(line);
+        line = '';
+      }
+      line += piece;
+    };
+    for (const piece of label.match(LABEL_PIECE)) {
+      if (fits(piece)) add(piece);
+      else for (const ch of piece) add(ch);
     }
-    return chars.slice(0, lo).join('') + mark;
+    lines.push(line);
+    return lines;
   }
 
-  function stateWidth(label) {
-    return Math.max(90, textWidth(label) + 16);
+  function linesWidth(lines) {
+    return Math.max(...lines.map(line => textWidth(line.trimEnd())));
+  }
+
+  function stateWidth(lines) {
+    return Math.max(90, linesWidth(lines) + 16);
+  }
+
+  // Fills `text` with the lines, the first one on `baseline`.
+  function drawLines(text, lines, x, baseline) {
+    text.setAttribute('x', x);
+    text.setAttribute('y', baseline);
+    if (lines.length === 1) {
+      text.textContent = lines[0];
+      return;
+    }
+    lines.forEach((line, i) => {
+      const span = svgEl('tspan');
+      span.setAttribute('x', x);
+      span.setAttribute('y', baseline + i * LABEL_LINE_HEIGHT);
+      span.textContent = line;
+      text.appendChild(span);
+    });
   }
 
   function textBounds(x, y, label, anchor) {
@@ -372,7 +405,7 @@ window.MfvMermaid = (() => {
     };
     for (const state of region.states.values()) {
       box(state.x, state.y, state.w, state.h);
-      if (state.shown) {
+      if (state.label) {
         const label = stateLabelBounds(state);
         box(label.x, label.y, label.w, label.h);
       }
@@ -418,15 +451,16 @@ window.MfvMermaid = (() => {
       }
       state.hasStart = region.edges.some(edge => edge.from === '[*]' && edge.to === state.id);
       state.hasEnd = region.edges.some(edge => edge.from === state.id && edge.to === '[*]');
-      state.shown = fittedLabel(state.label);
+      state.lines = wrapLabel(state.label);
+      const extra = (state.lines.length - 1) * LABEL_LINE_HEIGHT;
       if (state.child) {
-        state.w = Math.max(stateWidth(state.shown) + 28, state.child.w + 28);
-        state.h = state.child.h + 36;
+        state.w = Math.max(stateWidth(state.lines) + 28, state.child.w + 28);
+        state.h = state.child.h + 36 + extra;
         state.childOx = (state.w - state.child.w) / 2;
-        state.childOy = 24;
+        state.childOy = 24 + extra;
       } else {
-        state.w = stateWidth(state.shown);
-        state.h = 36;
+        state.w = stateWidth(state.lines);
+        state.h = 36 + extra;
       }
     }
 
@@ -510,11 +544,16 @@ window.MfvMermaid = (() => {
     return tail;
   }
 
+  // Baseline of the first label line, relative to the top of the state box.
+  function firstBaseline(state) {
+    if (state.child) return 16;
+    return state.h / 2 + 4 - (state.lines.length - 1) * LABEL_LINE_HEIGHT / 2;
+  }
+
   function stateLabelBounds(state) {
-    const w = textWidth(state.shown);
+    const w = linesWidth(state.lines);
     const x = state.x + (state.w - w) / 2;
-    const baseline = state.child ? state.y + 16 : state.y + state.h / 2 + 4;
-    return { x, y: baseline - 12, w, h: 16 };
+    return { x, y: state.y + firstBaseline(state) - 12, w, h: state.lines.length * LABEL_LINE_HEIGHT };
   }
 
   function selfLoop(state, ox, oy) {
@@ -640,13 +679,10 @@ window.MfvMermaid = (() => {
       rect.setAttribute('fill', 'var(--panel)');
       rect.setAttribute('stroke', 'var(--accent)');
       const text = svgEl('text');
-      text.setAttribute('x', x + state.w / 2);
       text.setAttribute('text-anchor', 'middle');
       text.setAttribute('font-size', '12');
       text.setAttribute('fill', 'currentColor');
-      text.textContent = state.shown;
-      if (state.child) text.setAttribute('y', y + 16);
-      else text.setAttribute('y', y + state.h / 2 + 4);
+      drawLines(text, state.lines, x + state.w / 2, y + firstBaseline(state));
       g.append(rect, text);
       svg.appendChild(g);
       if (state.child) {
@@ -709,5 +745,5 @@ window.MfvMermaid = (() => {
     return { svg: drawn };
   }
 
-  return { reset, renderStateDiagram };
+  return { reset, renderStateDiagram, wrapLabel, linesWidth, drawLines, LABEL_LINE_HEIGHT };
 })();

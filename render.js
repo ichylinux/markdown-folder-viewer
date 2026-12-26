@@ -69,7 +69,7 @@ window.MfvRender = (() => {
   function renderMermaidNode(node, mermaid) {
     const pre = node.querySelector('pre');
     const src = pre ? pre.textContent : node.textContent;
-    const svg = renderFlowchart(src);
+    const svg = renderFlowchart(src, mermaid);
     if (svg) {
       const box = document.createElement('div');
       box.className = 'mermaid-box';
@@ -98,7 +98,7 @@ window.MfvRender = (() => {
     }
   }
 
-  function renderFlowchart(src) {
+  function renderFlowchart(src, mermaid) {
     const lines = src.split('\n').map(s => s.trim()).filter(Boolean);
     if (!lines.length || !/^flowchart\s+(TD|TB|LR|RL|BT)|^graph\s+(TD|TB|LR|RL|BT)/i.test(lines[0])) return null;
     const edges = [], nodes = new Map();
@@ -122,8 +122,16 @@ window.MfvRender = (() => {
 
     const arr = [...nodes.values()];
     const lr = /\bLR\b/i.test(lines[0]);
-    const w = lr ? Math.max(680, arr.length * 170) : Math.max(420, arr.reduce((m, n) => Math.max(m, n.label.length * 8 + 60), 0));
-    const h = lr ? Math.max(160, arr.reduce((m, n) => Math.max(m, n.label.length * 8 + 60), 0)) : arr.length * 90 + 30;
+    // Boxes start at 110x40 and grow to hold the whole (wrapped) label.
+    for (const n of arr) {
+      n.lines = mermaid.wrapLabel(n.label);
+      n.w = Math.max(110, mermaid.linesWidth(n.lines) + 16);
+      n.h = 40 + (n.lines.length - 1) * mermaid.LABEL_LINE_HEIGHT;
+    }
+    const maxW = Math.max(...arr.map(n => n.w));
+    const maxH = Math.max(...arr.map(n => n.h));
+    const w = lr ? Math.max(680, arr.length * (maxW + 60)) : Math.max(420, maxW + 60);
+    const h = lr ? Math.max(160, maxH + 60) : arr.reduce((sum, n) => sum + n.h + 50, 30);
 
     const svg = svgEl('svg');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -136,21 +144,24 @@ window.MfvRender = (() => {
 
     const markerEnd = arrowMarker(svg);
 
+    // Box centers.
     const pos = {};
+    let top = 10;
     arr.forEach((n, i) => {
       pos[n.id] = lr
-        ? { x: 30 + i * (w - 150) / Math.max(1, arr.length - 1), y: h / 2 }
-        : { x: w / 2 - 55, y: 30 + i * 90 };
+        ? { x: 30 + maxW / 2 + i * (w - 40 - maxW) / Math.max(1, arr.length - 1), y: h / 2 }
+        : { x: w / 2, y: top + n.h / 2 };
+      top += n.h + 50;
     });
 
     for (const [a, b] of edges) {
       if (!pos[a] || !pos[b]) continue;
       const line = svgEl('line');
       // LR: right edge to left edge; TD: bottom edge to top edge.
-      line.setAttribute('x1', lr ? pos[a].x + 110 : pos[a].x + 55);
-      line.setAttribute('y1', lr ? pos[a].y : pos[a].y + 18);
-      line.setAttribute('x2', lr ? pos[b].x - 2 : pos[b].x + 55);
-      line.setAttribute('y2', lr ? pos[b].y : pos[b].y - 18);
+      line.setAttribute('x1', lr ? pos[a].x + nodes.get(a).w / 2 : pos[a].x);
+      line.setAttribute('y1', lr ? pos[a].y : pos[a].y + nodes.get(a).h / 2 - 2);
+      line.setAttribute('x2', lr ? pos[b].x - nodes.get(b).w / 2 - 2 : pos[b].x);
+      line.setAttribute('y2', lr ? pos[b].y : pos[b].y - nodes.get(b).h / 2 + 2);
       line.setAttribute('stroke', 'currentColor');
       line.setAttribute('stroke-width', '1.5');
       line.setAttribute('marker-end', markerEnd);
@@ -161,20 +172,18 @@ window.MfvRender = (() => {
       const p = pos[n.id];
       const g = svgEl('g');
       const rect = svgEl('rect');
-      rect.setAttribute('x', p.x);
-      rect.setAttribute('y', p.y - 20);
-      rect.setAttribute('width', '110');
-      rect.setAttribute('height', '40');
+      rect.setAttribute('x', p.x - n.w / 2);
+      rect.setAttribute('y', p.y - n.h / 2);
+      rect.setAttribute('width', n.w);
+      rect.setAttribute('height', n.h);
       rect.setAttribute('rx', '7');
       rect.setAttribute('fill', 'var(--panel)');
       rect.setAttribute('stroke', 'var(--accent)');
       const text = svgEl('text');
-      text.setAttribute('x', p.x + 55);
-      text.setAttribute('y', p.y + 4);
       text.setAttribute('text-anchor', 'middle');
       text.setAttribute('font-size', '12');
       text.setAttribute('fill', 'currentColor');
-      text.textContent = n.label.slice(0, 24);
+      mermaid.drawLines(text, n.lines, p.x, p.y + 4 - (n.lines.length - 1) * mermaid.LABEL_LINE_HEIGHT / 2);
       g.append(rect, text);
       svg.appendChild(g);
     }

@@ -115,18 +115,34 @@ test('three nested composite states render', () => {
   }
 });
 
-test('fullwidth state labels size the box from the same width estimate', () => {
-  for (const label of ['状態名です', '遷移'.repeat(15), '遷移'.repeat(30)]) {
-    const result = renderStateDiagram(`stateDiagram-v2\nstate "${label}" as A`);
-    assert.ok(result.svg, label);
-    const rect = result.svg.querySelectorAll('rect')[0];
-    const text = result.svg.querySelectorAll('text')[0];
-    assert.ok(rect && text, label);
-    const shown = text.textContent;
-    assert.ok(Number(rect.getAttribute('width')) >= textWidth(shown), label);
-    if (textWidth(label) > 190) assert.ok(shown.endsWith('…') && shown !== label, label);
-    else assert.equal(shown, label);
+function labelLines(text) {
+  return text.children.length ? text.children.map(span => span.textContent) : [text.textContent];
+}
+
+test('state labels are shown in full, wrapped inside a box of bounded width', () => {
+  const reported = 'セッショントーク（PdM が ASK を書く）';
+  for (const label of ['状態名です', reported, '遷移'.repeat(15), '遷移'.repeat(30), 'x'.repeat(80), 'waiting for the reviewer to approve it']) {
+    for (const body of ['', ' {\n  B --> C\n}']) {
+      const { svg } = renderStateDiagram(`stateDiagram-v2\nstate "${label}" as A${body}`);
+      const rect = svg.querySelectorAll('rect')[0];
+      const text = svg.querySelectorAll('text').find(node => labelLines(node).join('') === label);
+      assert.ok(text, label);
+      const lines = labelLines(text);
+      assert.equal(lines.length > 1, textWidth(label) > 190, label);
+      for (const line of lines) {
+        assert.ok(textWidth(line.trimEnd()) <= 190, line);
+        assert.ok(Number(rect.getAttribute('width')) >= textWidth(line.trimEnd()), line);
+      }
+    }
   }
+});
+
+test('wrapped state labels break at words and keep brackets attached', () => {
+  const linesOf = label => labelLines(renderStateDiagram(`stateDiagram-v2\nstate "${label}" as A`).svg.querySelectorAll('text')[0]);
+  assert.deepEqual(linesOf('セッショントーク（PdM が ASK を書く）'), ['セッショントーク（PdM が ', 'ASK を書く）']);
+  assert.deepEqual(linesOf('waiting for the reviewer to approve it'), ['waiting for the reviewer ', 'to approve it']);
+  assert.deepEqual(linesOf('あ'.repeat(12) + '（い）'), ['あ'.repeat(12), '（い）']);
+  assert.deepEqual(linesOf('あ'.repeat(13) + '。い'), ['あ'.repeat(12), 'あ。い']);
 });
 
 test('a self transition widens the gap before the next state', () => {
