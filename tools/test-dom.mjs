@@ -2,6 +2,7 @@
 //
 //   test/dom/sanitize.html  renderer escaping, URL policy, sanitizer, mXSS
 //   test/dom/page.html      the file:// content script (page.js) end to end
+//   test/dom/100%.html      page.js on a file name with a bare "%" and no heading
 //   test/dom/focus.html     keyboard focus on the reading surface
 //   test/dom/mermaid.html   built-in state diagrams and flowchart regression
 //   test/dom/highlight.html syntax highlighting after sanitize
@@ -120,6 +121,7 @@ const missingCases = {
 for (const file of [
   'sanitize.html',
   'page.html',
+  '100%.html',
   'focus.html',
   'mermaid.html',
   'highlight.html',

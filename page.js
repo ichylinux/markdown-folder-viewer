@@ -39,7 +39,12 @@
   body.replaceChildren(pane, article);
   body.className = 'mfv-page';
   MfvRender.sidebarResizer(body, pane);
-  document.title = parsed.headings[0]?.text || decodeURIComponent(location.pathname.split('/').pop());
+  let title = parsed.headings[0]?.text;
+  if (!title) {
+    title = location.pathname.split('/').pop();
+    try { title = decodeURIComponent(title); } catch { /* bare "%" in the URL: keep the raw name */ }
+  }
+  document.title = title;
 
   const reload = MfvRender.isReload();
   if (location.hash && !reload) {
