@@ -8,6 +8,23 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-27
+
+### Added
+
+- Mermaid flowcharts draw edge labels, dotted and thick links, chained links (`A --> B --> C`), `A & B`, invisible links (`~~~`), `<br/>` in labels, and circle, double-circle, stadium, subroutine, cylinder, hexagon, and diamond nodes.
+
+### Changed
+
+- A wide flowchart scrolls sideways instead of shrinking until its text is unreadable.
+- A flowchart with more than 500 edges stays as source.
+
+### Fixed
+
+- Mermaid flowcharts are laid out by their edges, from the top left to the bottom right, instead of in one line in source order. Branches, joins, and cycles no longer draw arrows through other nodes.
+- Quotes around flowchart node labels are no longer shown.
+- `RL` and `BT` flowcharts run in their own direction, and `---` links have no arrowhead.
+
 ## [1.6.1] - 2026-12-26
 
 ### Fixed
@@ -193,7 +210,8 @@ Bump `version` in both `manifest.json` and `package.json` when cutting a release
 
 - Initial release: browse Markdown files under a selected folder with a folder tree, file filter, table of contents, relative links and images, and a built-in Mermaid flowchart subset renderer.
 
-[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ichylinux/markdown-folder-viewer/compare/v1.4.1...v1.5.0
