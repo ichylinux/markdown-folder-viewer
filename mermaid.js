@@ -1,5 +1,5 @@
-// stateDiagram / stateDiagram-v2 subset. Lexing, parsing, layout, and SVG
-// live here so render.js can keep the flowchart renderer unchanged.
+// stateDiagram / stateDiagram-v2 and flowchart / graph subsets: parsing,
+// layout, and SVG.
 window.MfvMermaid = (() => {
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const svgEl = name => document.createElementNS(SVG_NS, name);
@@ -607,16 +607,18 @@ window.MfvMermaid = (() => {
     return state ? centerOf(state, ox, oy) : null;
   }
 
-  function arrowMarker(svg) {
+  // Each diagram gets its own marker id, so several diagrams on one page do
+  // not share (and overwrite) a single arrowhead definition.
+  function arrowMarker(svg, kind) {
     const defs = svgEl('defs');
     const marker = svgEl('marker');
-    const markerId = 'mermaid-state-arrow-' + (++markerSeq);
+    const markerId = `mermaid-${kind}-arrow-${++markerSeq}`;
     marker.setAttribute('id', markerId);
     marker.setAttribute('markerWidth', '8');
     marker.setAttribute('markerHeight', '8');
     marker.setAttribute('refX', '7');
     marker.setAttribute('refY', '3');
-    marker.setAttribute('orient', 'auto');
+    marker.setAttribute('orient', 'auto-start-reverse');
     const poly = svgEl('path');
     poly.setAttribute('d', 'M0,0 L0,6 L7,3 z');
     poly.setAttribute('fill', 'currentColor');
@@ -727,7 +729,7 @@ window.MfvMermaid = (() => {
     svg.setAttribute('height', height);
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', 'Mermaid state diagram');
-    const marker = arrowMarker(svg);
+    const marker = arrowMarker(svg, 'state');
     const labels = [];
     const drawn = drawRegion(svg, region, pad, pad, marker, labels, 0);
     if (drawn) return drawn;
@@ -745,5 +747,595 @@ window.MfvMermaid = (() => {
     return { svg: drawn };
   }
 
-  return { reset, renderStateDiagram, wrapLabel, linesWidth, drawLines, LABEL_LINE_HEIGHT };
+  // ---- flowchart / graph ----
+
+  // Same limit as Mermaid; `A & B --> C & D` multiplies edges, so a short
+  // hostile line could otherwise ask for millions.
+  const MAX_FLOW_EDGES = 500;
+  const FLOW_KEYWORD = /^(?:subgraph|end|direction|style|linkStyle|classDef|class|click|accTitle|accDescr)(?![\w-])/;
+  const FLOW_ID = /^[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*/u;
+  // [shape, opener, closer], longest opener first. The label may not contain
+  // the closing bracket unless it is quoted.
+  const FLOW_SHAPES = [
+    ['double', '(((', ')))'],
+    ['circle', '((', '))'],
+    ['stadium', '([', '])'],
+    ['subroutine', '[[', ']]'],
+    ['cylinder', '[(', ')]'],
+    ['rect', '[/', '/]'],
+    ['rect', '[/', '\\]'],
+    ['rect', '[\\', '\\]'],
+    ['rect', '[\\', '/]'],
+    ['hexagon', '{{', '}}'],
+    ['round', '(', ')'],
+    ['rect', '[', ']'],
+    ['diamond', '{', '}'],
+    ['rect', '>', ']'],
+  ].map(([shape, open, close]) => {
+    const quote = text => text.replace(/[^\w]/g, '\\$&');
+    const stop = quote(close.includes(']') ? ']' : close[0]);
+    return { shape, re: new RegExp(`^${quote(open)}(?:\\s*"([^"]*)"\\s*|([^${stop}]*?))${quote(close)}`) };
+  });
+  const FLOW_LINK = /^([<xo](?=[-=]))?(?:(--+[>xo](?=[\s|])|--+>|---+)|(==+[>xo]|===+)|(-\.+-[>xo]?))/;
+  const FLOW_TEXT_LINK = /^([<xo](?=[-=]))?(?:--(?![->])(.+?)(--+[->xo])|==(?![=>])(.+?)(==+[=>xo])|-\.(?![.-])(.+?)(\.+-[>xo]?))/;
+
+  function flowLabel(raw) {
+    return raw.trim().replace(/^"([^]*)"$/, '$1').replace(/^`([^]*)`$/, '$1').trim();
+  }
+
+  function flowLines(label) {
+    return label.split(/<br\s*\/?>|\\n/i).flatMap(part => wrapLabel(part.trim()));
+  }
+
+  // Lines outside the subset (subgraph, style, ...) are skipped.
+  function parseFlowchart(src) {
+    const lines = src.split(/\r\n?|\n/).map(line => line.trim()).filter(line => line && !line.startsWith('%%'));
+    const head = lines.length && lines[0].match(/^(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i);
+    if (!head) return null;
+    const nodes = new Map();
+    const edges = [];
+
+    for (const line of lines.slice(1)) {
+      if (FLOW_KEYWORD.test(line)) continue;
+      let rest = line;
+      const eat = re => {
+        const m = rest.match(re);
+        if (m) rest = rest.slice(m[0].length);
+        return m;
+      };
+      const readNode = () => {
+        const m = eat(FLOW_ID);
+        if (!m) return null;
+        const id = m[0];
+        if (!nodes.has(id)) nodes.set(id, { id, label: id, shape: 'rect' });
+        eat(/^\s+(?=[[({])/);
+        for (const { shape, re } of FLOW_SHAPES) {
+          const body = eat(re);
+          if (!body) continue;
+          Object.assign(nodes.get(id), { shape, label: flowLabel(body[1] ?? body[2]) });
+          break;
+        }
+        eat(/^:::[\w-]+/);
+        return id;
+      };
+      const readGroup = () => {
+        const ids = [];
+        do {
+          eat(/^\s+/);
+          const id = readNode();
+          if (!id) break;
+          ids.push(id);
+        } while (eat(/^\s*&/));
+        eat(/^\s+/);
+        return ids;
+      };
+      const readLink = () => {
+        if (eat(/^~~~+/)) return { hidden: true, label: '' };
+        let m = eat(FLOW_LINK);
+        let body, label = '';
+        if (m) {
+          body = m[2] || m[3] || m[4];
+          const piped = eat(/^\s*\|([^|]*)\|/);
+          if (piped) label = flowLabel(piped[1]);
+        } else {
+          m = eat(FLOW_TEXT_LINK);
+          if (!m) return null;
+          body = m[3] || m[5] || m[7];
+          label = flowLabel(m[2] || m[4] || m[6]);
+        }
+        return {
+          label,
+          start: Boolean(m[1]),
+          end: /[>xo]$/.test(body),
+          thick: body.includes('='),
+          dotted: body.includes('.'),
+        };
+      };
+
+      let from = readGroup();
+      while (from.length) {
+        if (eat(/^;\s*/)) {
+          from = readGroup();
+          continue;
+        }
+        const link = readLink();
+        if (!link) break;
+        const to = readGroup();
+        if (edges.length + from.length * to.length > MAX_FLOW_EDGES) return null;
+        for (const a of from) for (const b of to) edges.push({ ...link, from: a, to: b });
+        from = to;
+      }
+    }
+    return nodes.size ? { direction: head[1].toUpperCase(), nodes: [...nodes.values()], edges } : null;
+  }
+
+  function sizeFlowNode(node) {
+    node.lines = flowLines(node.label);
+    const tw = linesWidth(node.lines);
+    const th = node.lines.length * LABEL_LINE_HEIGHT;
+    node.w = Math.max(110, tw + 16);
+    node.h = th + 24;
+    if (node.shape === 'circle' || node.shape === 'double') {
+      const ring = node.shape === 'double' ? 8 : 0;
+      node.w = node.h = (node.label ? Math.max(40, Math.hypot(tw, th) + 8) : 20) + ring;
+    } else if (node.shape === 'diamond') {
+      // A tw x th box fits in a rhombus when tw/w + th/h <= 1.
+      node.h = th * 2 + 24;
+      node.w = Math.max(110, tw / (1 - th / node.h) + 8);
+    } else if (node.shape === 'stadium' || node.shape === 'hexagon' || node.shape === 'subroutine') {
+      node.w = Math.max(110, tw + 40);
+    } else if (node.shape === 'cylinder') {
+      node.h += 16;
+    }
+  }
+
+  // Ranks nodes along the flow. Edges closing a cycle (found depth first in
+  // source order, as Mermaid does) are laid out backwards.
+  function rankFlow(nodes, edges) {
+    const outs = new Map(nodes.map(node => [node, []]));
+    for (const edge of edges) if (edge.a !== edge.b) outs.get(edge.a).push(edge);
+    const state = new Map();
+    const order = [];
+    const visit = node => {
+      state.set(node, 1);
+      for (const edge of outs.get(node)) {
+        if (state.get(edge.b) === 1) edge.back = true;
+        else if (!state.has(edge.b)) visit(edge.b);
+      }
+      state.set(node, 2);
+      order.unshift(node);
+    };
+    for (const node of nodes) if (!state.has(node)) visit(node);
+
+    for (const node of nodes) Object.assign(node, { rank: 0, next: [], prev: [] });
+    for (const edge of edges) {
+      if (edge.a === edge.b) continue;
+      const [top, bottom] = edge.back ? [edge.b, edge.a] : [edge.a, edge.b];
+      top.next.push(bottom);
+      bottom.prev.push(top);
+    }
+    for (const node of order) for (const next of node.next) next.rank = Math.max(next.rank, node.rank + 1);
+    tightenFlow(nodes);
+    // A node with more edges ahead than behind sits right before its nearest target.
+    for (const node of order.reverse()) {
+      if (node.next.length > node.prev.length) node.rank = Math.min(...node.next.map(next => next.rank)) - 1;
+    }
+  }
+
+  // Longest paths leave a side branch at the start however far away it joins.
+  // Grow a group of nodes one rank apart, moving the group by the smallest
+  // slack to the next node until everything connected is in it.
+  function tightenFlow(nodes) {
+    const placed = new Set();
+    for (const root of nodes) {
+      if (placed.has(root)) continue;
+      const group = new Set([root]);
+      for (;;) {
+        let slack = Infinity;
+        let found = null;
+        for (const node of group) {
+          for (const next of node.next) {
+            const free = next.rank - node.rank - 1;
+            if (!group.has(next) && free < Math.abs(slack)) [slack, found] = [free, next];
+          }
+          for (const prev of node.prev) {
+            const free = node.rank - prev.rank - 1;
+            if (!group.has(prev) && free < Math.abs(slack)) [slack, found] = [-free, prev];
+          }
+        }
+        if (!found) break;
+        for (const node of group) node.rank += slack;
+        group.add(found);
+      }
+      const first = Math.min(...[...group].map(node => node.rank));
+      for (const node of group) {
+        node.rank -= first;
+        node.part = root;
+        placed.add(node);
+      }
+    }
+  }
+
+  function flowCrossings(rows) {
+    let count = 0;
+    for (const row of rows) {
+      const ends = row.flatMap(item => item.down.map(next => [item.at, next.at]));
+      for (let i = 0; i < ends.length; i++) {
+        for (let j = i + 1; j < ends.length; j++) {
+          if ((ends[i][0] - ends[j][0]) * (ends[i][1] - ends[j][1]) < 0) count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+  function orderFlow(rows) {
+    const number = () => rows.forEach(row => row.forEach((item, i) => { item.at = i; }));
+    number();
+    let best = rows.map(row => [...row]);
+    let least = flowCrossings(rows);
+    for (let pass = 0; pass < 12 && least; pass++) {
+      const down = pass % 2 === 0;
+      for (const row of down ? rows : [...rows].reverse()) {
+        for (const item of row) {
+          const near = down ? item.up : item.down;
+          item.key = near.length ? mean(near.map(other => other.at)) : item.at;
+        }
+        row.sort((a, b) => a.key - b.key);
+        row.forEach((item, i) => { item.at = i; });
+      }
+      const count = flowCrossings(rows);
+      if (count < least) {
+        least = count;
+        best = rows.map(row => [...row]);
+      }
+    }
+    best.forEach((row, i) => { rows[i] = row; });
+    number();
+  }
+
+  // Moves a row as close as possible to the wanted positions while keeping
+  // its order and spacing (least squares, by pooling items that collide).
+  function settleFlowRow(row, wanted, weights = row.map(() => 1)) {
+    let offset = 0;
+    const offsets = row.map((item, i) => {
+      if (i) offset += (row[i - 1].cross + item.cross) / 2 + 24;
+      return offset;
+    });
+    const pools = [];
+    row.forEach((item, i) => {
+      let pool = { sum: (wanted[i] - offsets[i]) * weights[i], weight: weights[i], count: 1 };
+      while (pools.length && pools.at(-1).sum / pools.at(-1).weight > pool.sum / pool.weight) {
+        const last = pools.pop();
+        pool = { sum: last.sum + pool.sum, weight: last.weight + pool.weight, count: last.count + pool.count };
+      }
+      pools.push(pool);
+    });
+    let i = 0;
+    for (const pool of pools) {
+      for (let n = 0; n < pool.count; n++, i++) row[i].c = pool.sum / pool.weight + offsets[i];
+    }
+  }
+
+  function settleFlow(rows) {
+    for (const row of rows) settleFlowRow(row, row.map(() => 0));
+    // Follow one side, then balance both, then straighten chains on the way
+    // down, where items without a predecessor give way.
+    for (let pass = 0; pass < 25; pass++) {
+      const down = pass % 2 === 0;
+      const last = pass === 24;
+      for (const row of down ? rows : [...rows].reverse()) {
+        settleFlowRow(row, row.map(item => {
+          const side = down ? item.up : item.down;
+          const near = (pass < 16 || last) && side.length ? side : [...item.up, ...item.down];
+          return near.length ? mean(near.map(other => other.c)) : item.c;
+        }), row.map(item => last && !item.up.length ? 0.01 : 1));
+      }
+    }
+  }
+
+  // Mirroring a connected part changes no crossings, so pick the side that
+  // reads from the top left to the bottom right; a part that leans neither
+  // way keeps its source order. Returns whether anything was mirrored.
+  function leanFlow(rows, nodes) {
+    const index = new Map(nodes.map((node, i) => [node, i]));
+    const parts = new Map();
+    for (const row of rows) {
+      const own = new Map();
+      for (const item of row) {
+        if (!own.has(item.part)) own.set(item.part, []);
+        own.get(item.part).push(item);
+      }
+      for (const [part, items] of own) {
+        if (!parts.has(part)) parts.set(part, []);
+        parts.get(part).push(items);
+      }
+    }
+    const mirrored = new Set();
+    for (const [part, own] of parts) {
+      const center = items => mean(items.map(item => item.c));
+      let lean = center(own.at(-1)) - center(own[0]);
+      if (Math.abs(lean) < 1) {
+        lean = 0;
+        for (const items of own) {
+          const known = items.filter(item => index.has(item));
+          for (let i = 1; i < known.length; i++) lean += Math.sign(index.get(known[i]) - index.get(known[i - 1]));
+        }
+      }
+      if (lean < 0) mirrored.add(part);
+    }
+    for (const row of rows) {
+      const items = [...row];
+      row.length = 0;
+      while (items.length) {
+        const { part } = items[0];
+        const end = items.findIndex(item => item.part !== part);
+        const run = items.splice(0, end === -1 ? items.length : end);
+        row.push(...(mirrored.has(part) ? run.reverse() : run));
+      }
+    }
+    return mirrored.size > 0;
+  }
+
+  // Positions are (m, c): m runs along the flow, c across it. Every rank is a
+  // band of m; an edge crosses the bands it passes in a slot of its own, so
+  // it never runs through a node or a label.
+  function layoutFlow(nodes, edges, vertical) {
+    rankFlow(nodes, edges);
+    // With labels, the ranks between the nodes' ranks hold the labels.
+    const labeled = edges.some(edge => edge.label && edge.a !== edge.b);
+    const scale = labeled ? 2 : 1;
+    const gap = labeled ? 26 : vertical ? 50 : 40;
+    const rows = [];
+    const place = (item, rank) => {
+      (rows[rank] ||= []).push(Object.assign(item, { row: rank, up: [], down: [] }));
+      return item;
+    };
+    for (const node of nodes) {
+      node.main = vertical ? node.h : node.w;
+      node.breadth = vertical ? node.w : node.h;
+      const loops = edges.filter(edge => edge.a === node && edge.b === node);
+      for (const edge of loops) {
+        edge.lines = edge.label ? flowLines(edge.label) : [];
+        edge.w = edge.label ? linesWidth(edge.lines) : 0;
+        edge.h = edge.lines.length * LABEL_LINE_HEIGHT;
+      }
+      // Loops sit on the far side; padding both sides keeps the node centered.
+      const tail = loops.length ? 30 + Math.max(...loops.map(edge => vertical ? edge.w : edge.h)) : 0;
+      node.cross = node.breadth + tail * 2;
+      place(node, node.rank * scale);
+    }
+    for (const edge of edges) {
+      if (edge.a === edge.b) continue;
+      const [top, bottom] = edge.back ? [edge.b, edge.a] : [edge.a, edge.b];
+      const middle = Math.floor((top.row + bottom.row) / 2);
+      edge.path = [top];
+      for (let rank = top.row + 1; rank < bottom.row; rank++) {
+        const slot = { main: 0, cross: 4, part: top.part };
+        if (edge.label && rank === middle) {
+          slot.lines = flowLines(edge.label);
+          slot.w = linesWidth(slot.lines);
+          slot.h = slot.lines.length * LABEL_LINE_HEIGHT + 4;
+          slot.main = vertical ? slot.h : slot.w;
+          slot.cross = vertical ? slot.w : slot.h;
+          edge.slot = slot;
+        }
+        edge.path.push(place(slot, rank));
+      }
+      edge.path.push(bottom);
+      for (let i = 1; i < edge.path.length; i++) {
+        edge.path[i - 1].down.push(edge.path[i]);
+        edge.path[i].up.push(edge.path[i - 1]);
+      }
+    }
+
+    orderFlow(rows);
+    // Unconnected parts sit side by side instead of interleaving.
+    const partOrder = new Map();
+    for (const node of nodes) if (!partOrder.has(node.part)) partOrder.set(node.part, partOrder.size);
+    for (const row of rows) row.sort((x, y) => partOrder.get(x.part) - partOrder.get(y.part));
+    settleFlow(rows);
+    if (leanFlow(rows, nodes)) settleFlow(rows);
+
+    let m = 0;
+    const bands = rows.map(row => {
+      const size = Math.max(...row.map(item => item.main));
+      const band = { from: m, to: m + size };
+      for (const item of row) item.m = m + size / 2;
+      m += size + gap;
+      return band;
+    });
+    const items = rows.flat();
+    const left = Math.min(...items.map(item => item.c - item.cross / 2));
+    for (const item of items) item.c -= left;
+    return { bands, main: m - gap, cross: Math.max(...items.map(item => item.c + item.cross / 2)) };
+  }
+
+  // Distance along the flow from a node's center to its outline, `off` away
+  // from the center line.
+  function flowReach(node, off, vertical) {
+    const half = node.main / 2;
+    if (node.shape === 'circle' || node.shape === 'double') return Math.sqrt(half * half - off * off);
+    if (node.shape === 'diamond') return half * (1 - Math.abs(off) / (node.breadth / 2));
+    if (node.shape === 'stadium' && !vertical) {
+      const r = node.h / 2;
+      return half - r + Math.sqrt(r * r - off * off);
+    }
+    return half;
+  }
+
+  function flowEdgePath(edge, bands, vertical, at) {
+    const top = edge.path[0];
+    const bottom = edge.path.at(-1);
+    const off = edge.offset;
+    const points = [[top.m + flowReach(top, off, vertical), top.c + off]];
+    let d = '';
+    const line = (m, c) => {
+      if (Math.abs(m - points.at(-1)[0]) > 0.01) points.push([m, c]);
+    };
+    line(bands[top.row].to, top.c + off);
+    const segments = [];
+    for (const item of edge.path.slice(1)) {
+      const c = item === bottom ? item.c + off : item.c;
+      segments.push({ straight: points.splice(0), curve: [bands[item.row].from, c] });
+      points.push([bands[item.row].from, c]);
+      line(item === bottom ? item.m - flowReach(item, off, vertical) : bands[item.row].to, c);
+    }
+    // One list of commands, walked backwards for an edge laid out backwards.
+    const stops = [];
+    for (const segment of segments) {
+      for (const point of segment.straight) stops.push({ point });
+      stops.at(-1).curved = true;
+    }
+    for (const point of points) stops.push({ point });
+    if (edge.back) {
+      stops.reverse();
+      for (let i = 0; i < stops.length; i++) stops[i].curved = Boolean(stops[i + 1]?.curved);
+    }
+    stops.forEach(({ point }, i) => {
+      if (!i) d = `M${at(...point)}`;
+      else if (stops[i - 1].curved) {
+        const prev = stops[i - 1].point;
+        const mid = (prev[0] + point[0]) / 2;
+        d += ` C${at(mid, prev[1])} ${at(mid, point[1])} ${at(...point)}`;
+      } else d += ` L${at(...point)}`;
+    });
+    return d;
+  }
+
+  function drawFlowNode(node, x, y) {
+    const g = svgEl('g');
+    const { w, h } = node;
+    const l = x - w / 2, r = x + w / 2, t = y - h / 2, b = y + h / 2;
+    const add = (name, attrs) => {
+      const shape = svgEl(name);
+      for (const key of Object.keys(attrs)) shape.setAttribute(key, attrs[key]);
+      shape.setAttribute('fill', 'var(--panel)');
+      shape.setAttribute('stroke', 'var(--accent)');
+      g.appendChild(shape);
+    };
+    let shift = 0;
+    if (node.shape === 'circle' || node.shape === 'double') {
+      add('circle', { cx: x, cy: y, r: w / 2 });
+      if (node.shape === 'double') add('circle', { cx: x, cy: y, r: w / 2 - 4 });
+    } else if (node.shape === 'diamond') {
+      add('path', { d: `M${x},${t} L${r},${y} L${x},${b} L${l},${y} Z` });
+    } else if (node.shape === 'hexagon') {
+      add('path', { d: `M${l + 12},${t} L${r - 12},${t} L${r},${y} L${r - 12},${b} L${l + 12},${b} L${l},${y} Z` });
+    } else if (node.shape === 'cylinder') {
+      const rx = w / 2;
+      add('path', { d: `M${l},${t + 7} A${rx},7 0 0 1 ${r},${t + 7} L${r},${b - 7} A${rx},7 0 0 1 ${l},${b - 7} Z M${l},${t + 7} A${rx},7 0 0 0 ${r},${t + 7}` });
+      shift = 5;
+    } else {
+      const rx = { stadium: h / 2, round: 14, subroutine: 0 }[node.shape] ?? 7;
+      add('rect', { x: l, y: t, width: w, height: h, rx });
+      if (node.shape === 'subroutine') add('path', { d: `M${l + 8},${t} L${l + 8},${b} M${r - 8},${t} L${r - 8},${b}` });
+    }
+    if (node.label) g.appendChild(flowText(node.lines, x, y + shift));
+    return g;
+  }
+
+  function flowText(lines, x, y) {
+    const text = svgEl('text');
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '12');
+    text.setAttribute('fill', 'currentColor');
+    drawLines(text, lines, x, y + 4 - (lines.length - 1) * LABEL_LINE_HEIGHT / 2);
+    return text;
+  }
+
+  function renderFlowchart(src) {
+    const chart = parseFlowchart(src);
+    if (!chart) return null;
+    const { nodes, edges, direction } = chart;
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const pairs = new Map();
+    for (const node of nodes) sizeFlowNode(node);
+    for (const edge of edges) {
+      edge.a = byId.get(edge.from);
+      edge.b = byId.get(edge.to);
+      if (edge.hidden) continue;
+      const key = [edge.from, edge.to].sort().join(' ');
+      if (!pairs.has(key)) pairs.set(key, []);
+      pairs.get(key).push(edge);
+    }
+    // Edges between the same two nodes run side by side.
+    for (const pair of pairs.values()) {
+      const room = Math.min(...pair.flatMap(edge => [edge.a, edge.b]).map(node => Math.min(node.w, node.h))) - 8;
+      const step = Math.min(12, room / pair.length);
+      pair.forEach((edge, i) => { edge.offset = (i - (pair.length - 1) / 2) * step; });
+    }
+
+    const vertical = direction !== 'LR' && direction !== 'RL';
+    const reverse = direction === 'RL' || direction === 'BT';
+    const laid = layoutFlow(nodes, edges, vertical);
+    const pad = 18;
+    const innerW = vertical ? laid.cross : laid.main;
+    const innerH = vertical ? laid.main : laid.cross;
+    // The stylesheet stretches a diagram narrower than 300px.
+    const width = Math.ceil(Math.max(300, innerW + pad * 2));
+    const height = Math.ceil(innerH + pad * 2);
+    const left = (width - innerW) / 2;
+    const xy = (m, c) => {
+      const along = reverse ? laid.main - m : m;
+      return vertical ? [left + c, pad + along] : [left + along, pad + c];
+    };
+    const at = (m, c) => xy(m, c).map(value => Math.round(value * 100) / 100).join(',');
+
+    const svg = svgEl('svg');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    // Natural size; CSS max-width shrinks it in narrow columns but never
+    // blows a small chart up to the full column width.
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Mermaid flowchart');
+    const marker = arrowMarker(svg, 'flow');
+
+    const labels = [];
+    for (const edge of edges) {
+      if (edge.hidden) continue;
+      let d;
+      if (edge.a === edge.b) {
+        const { m, c, main, breadth } = edge.a;
+        const side = c + breadth / 2;
+        const pull = main * 0.2;
+        const inset = breadth * ({ diamond: 0.2, circle: 0.042, double: 0.042 }[edge.a.shape] ?? 0);
+        d = `M${at(m - pull, side - inset)} C${at(m - pull, side + 26)} ${at(m + pull, side + 26)} ${at(m + pull, side - inset)}`;
+        if (edge.label) {
+          const [x, y] = xy(m, side + 24 + (vertical ? edge.w : edge.h) / 2);
+          labels.push(flowText(edge.lines, x, y));
+        }
+      } else {
+        d = flowEdgePath(edge, laid.bands, vertical, at);
+      }
+      const path = svgEl('path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', edge.thick ? '2.2' : '1.5');
+      if (edge.dotted) path.setAttribute('stroke-dasharray', '4 4');
+      if (edge.start) path.setAttribute('marker-start', marker);
+      if (edge.end) path.setAttribute('marker-end', marker);
+      svg.appendChild(path);
+      if (edge.slot) {
+        const { slot } = edge;
+        const [x, y] = xy(slot.m, slot.c);
+        const back = svgEl('rect');
+        back.setAttribute('x', x - slot.w / 2);
+        back.setAttribute('y', y - slot.h / 2);
+        back.setAttribute('width', slot.w);
+        back.setAttribute('height', slot.h);
+        back.setAttribute('fill', 'var(--bg)');
+        labels.push(back, flowText(slot.lines, x, y));
+      }
+    }
+    for (const label of labels) svg.appendChild(label);
+    for (const node of nodes) svg.appendChild(drawFlowNode(node, ...xy(node.m, node.c)));
+    return svg;
+  }
+
+  return { reset, renderStateDiagram, renderFlowchart };
 })();

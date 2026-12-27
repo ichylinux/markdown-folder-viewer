@@ -23,34 +23,7 @@ window.MfvRender = (() => {
     article.insertBefore(box, article.firstChild);
   }
 
-  let mermaidMarkerSeq = 0;
-
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const svgEl = name => document.createElementNS(SVG_NS, name);
-
-  // Each diagram gets its own marker id, so several diagrams on one page do
-  // not share (and overwrite) a single arrowhead definition.
-  function arrowMarker(svg) {
-    const defs = svgEl('defs');
-    const marker = svgEl('marker');
-    const markerId = 'mermaid-arrow-' + (++mermaidMarkerSeq);
-    marker.setAttribute('id', markerId);
-    marker.setAttribute('markerWidth', '8');
-    marker.setAttribute('markerHeight', '8');
-    marker.setAttribute('refX', '7');
-    marker.setAttribute('refY', '3');
-    marker.setAttribute('orient', 'auto');
-    const poly = svgEl('path');
-    poly.setAttribute('d', 'M0,0 L0,6 L7,3 z');
-    poly.setAttribute('fill', 'currentColor');
-    marker.appendChild(poly);
-    defs.appendChild(marker);
-    svg.appendChild(defs);
-    return `url(#${markerId})`;
-  }
-
   function renderMermaid(article) {
-    mermaidMarkerSeq = 0;
     const mermaid = window.MfvMermaid;
     if (mermaid) mermaid.reset();
     for (const node of article.querySelectorAll('[data-mermaid="1"]')) {
@@ -69,10 +42,12 @@ window.MfvRender = (() => {
   function renderMermaidNode(node, mermaid) {
     const pre = node.querySelector('pre');
     const src = pre ? pre.textContent : node.textContent;
-    const svg = renderFlowchart(src, mermaid);
+    const svg = mermaid ? mermaid.renderFlowchart(src) : null;
     if (svg) {
       const box = document.createElement('div');
       box.className = 'mermaid-box';
+      // Below this the 12px labels are unreadable; the box scrolls instead.
+      svg.style.minWidth = Math.max(300, svg.getAttribute('width') * 0.7) + 'px';
       box.appendChild(svg);
       node.replaceWith(box);
       return;
@@ -96,98 +71,6 @@ window.MfvRender = (() => {
       if (pre) pre.before(note);
       else node.prepend(note);
     }
-  }
-
-  function renderFlowchart(src, mermaid) {
-    const lines = src.split('\n').map(s => s.trim()).filter(Boolean);
-    if (!lines.length || !/^flowchart\s+(TD|TB|LR|RL|BT)|^graph\s+(TD|TB|LR|RL|BT)/i.test(lines[0])) return null;
-    const edges = [], nodes = new Map();
-    const getNode = (id, label) => {
-      if (!nodes.has(id)) nodes.set(id, { id, label: label || id });
-      else if (label) nodes.get(id).label = label;
-    };
-    for (const l of lines.slice(1)) {
-      const m = l.match(/^([\w-]+)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\})?\s*(?:-->|---|==>|-.->)\s*([\w-]+)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\})?/);
-      if (m) {
-        const label1 = m[2] || m[3] || m[4], label2 = m[6] || m[7] || m[8];
-        getNode(m[1], label1);
-        getNode(m[5], label2);
-        edges.push([m[1], m[5]]);
-        continue;
-      }
-      const solo = l.match(/^([\w-]+)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\})/);
-      if (solo) getNode(solo[1], solo[2] || solo[3] || solo[4]);
-    }
-    if (!nodes.size) return null;
-
-    const arr = [...nodes.values()];
-    const lr = /\bLR\b/i.test(lines[0]);
-    // Boxes start at 110x40 and grow to hold the whole (wrapped) label.
-    for (const n of arr) {
-      n.lines = mermaid.wrapLabel(n.label);
-      n.w = Math.max(110, mermaid.linesWidth(n.lines) + 16);
-      n.h = 40 + (n.lines.length - 1) * mermaid.LABEL_LINE_HEIGHT;
-    }
-    const maxW = Math.max(...arr.map(n => n.w));
-    const maxH = Math.max(...arr.map(n => n.h));
-    const w = lr ? Math.max(680, arr.length * (maxW + 60)) : Math.max(420, maxW + 60);
-    const h = lr ? Math.max(160, maxH + 60) : arr.reduce((sum, n) => sum + n.h + 50, 30);
-
-    const svg = svgEl('svg');
-    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    // Natural size; CSS max-width shrinks it in narrow columns but never
-    // blows a small chart up to the full column width.
-    svg.setAttribute('width', w);
-    svg.setAttribute('height', h);
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', 'Mermaid flowchart');
-
-    const markerEnd = arrowMarker(svg);
-
-    // Box centers.
-    const pos = {};
-    let top = 10;
-    arr.forEach((n, i) => {
-      pos[n.id] = lr
-        ? { x: 30 + maxW / 2 + i * (w - 40 - maxW) / Math.max(1, arr.length - 1), y: h / 2 }
-        : { x: w / 2, y: top + n.h / 2 };
-      top += n.h + 50;
-    });
-
-    for (const [a, b] of edges) {
-      if (!pos[a] || !pos[b]) continue;
-      const line = svgEl('line');
-      // LR: right edge to left edge; TD: bottom edge to top edge.
-      line.setAttribute('x1', lr ? pos[a].x + nodes.get(a).w / 2 : pos[a].x);
-      line.setAttribute('y1', lr ? pos[a].y : pos[a].y + nodes.get(a).h / 2 - 2);
-      line.setAttribute('x2', lr ? pos[b].x - nodes.get(b).w / 2 - 2 : pos[b].x);
-      line.setAttribute('y2', lr ? pos[b].y : pos[b].y - nodes.get(b).h / 2 + 2);
-      line.setAttribute('stroke', 'currentColor');
-      line.setAttribute('stroke-width', '1.5');
-      line.setAttribute('marker-end', markerEnd);
-      svg.appendChild(line);
-    }
-
-    for (const n of arr) {
-      const p = pos[n.id];
-      const g = svgEl('g');
-      const rect = svgEl('rect');
-      rect.setAttribute('x', p.x - n.w / 2);
-      rect.setAttribute('y', p.y - n.h / 2);
-      rect.setAttribute('width', n.w);
-      rect.setAttribute('height', n.h);
-      rect.setAttribute('rx', '7');
-      rect.setAttribute('fill', 'var(--panel)');
-      rect.setAttribute('stroke', 'var(--accent)');
-      const text = svgEl('text');
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('font-size', '12');
-      text.setAttribute('fill', 'currentColor');
-      mermaid.drawLines(text, n.lines, p.x, p.y + 4 - (n.lines.length - 1) * mermaid.LABEL_LINE_HEIGHT / 2);
-      g.append(rect, text);
-      svg.appendChild(g);
-    }
-    return svg;
   }
 
   // The document lives in an inner scroller that is filled in by script, so

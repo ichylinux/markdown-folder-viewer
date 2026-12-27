@@ -219,10 +219,13 @@
         if (boxes.some(other => boxesOverlap(box, other))) problems.push('rects overlap: ' + g.textContent);
         boxes.push(box);
       }
-      for (const line of svg.querySelectorAll('line[marker-end]')) {
-        const from = line.getAttribute(direction === 'LR' ? 'x1' : 'y1');
-        const to = line.getAttribute(direction === 'LR' ? 'x2' : 'y2');
-        if (Number(to) - Number(from) < 20) problems.push('edge too short: ' + from + ' to ' + to);
+      const edges = svg.querySelectorAll('path[marker-end]');
+      if (edges.length !== labels.length - 1) problems.push('edges: ' + edges.length);
+      for (const edge of edges) {
+        const axis = direction === 'LR' ? 'x' : 'y';
+        const from = edge.getPointAtLength(0)[axis];
+        const to = edge.getPointAtLength(edge.getTotalLength())[axis];
+        if (to - from < 20) problems.push('edge too short: ' + from + ' to ' + to);
       }
     }
     cases.push({ name, problems });
@@ -231,6 +234,66 @@
   const flowLabels = ['Start', 'セッショントーク PdM が ASK を書く', 'waiting for the reviewer to approve it', '遷移'.repeat(30), 'x'.repeat(80), 'End'];
   expectFlowLabelsFit('flowchart:labels-td', 'TD', flowLabels);
   expectFlowLabelsFit('flowchart:labels-lr', 'LR', flowLabels);
+
+  // No visible edge may run through a node it does not belong to, no nodes
+  // may overlap, and everything stays inside the viewBox.
+  function expectFlowClear(name, src, nodes, edges, check) {
+    const problems = [];
+    const svg = mount(src).querySelector('.mermaid-box svg');
+    if (!svg) problems.push('flowchart was not rendered');
+    else {
+      const groups = [...svg.querySelectorAll('g')];
+      const boxes = groups.map(g => g.firstElementChild.getBBox());
+      const paths = [...svg.children].filter(node => node.tagName === 'path');
+      if (groups.length !== nodes) problems.push('nodes: ' + groups.length);
+      if (paths.length !== edges) problems.push('edges: ' + paths.length);
+      boxes.forEach((box, i) => {
+        if (!insideViewBox(svg, groups[i])) problems.push('outside viewBox: ' + groups[i].textContent);
+        if (boxes.slice(i + 1).some(other => boxesOverlap(box, other))) problems.push('nodes overlap: ' + groups[i].textContent);
+      });
+      for (const path of paths) {
+        if (!insideViewBox(svg, path)) problems.push('edge outside viewBox');
+        const length = path.getTotalLength();
+        for (let at = 3; at < length - 3; at += 2) {
+          const p = path.getPointAtLength(at);
+          const hit = boxes.findIndex(b => p.x > b.x + 1 && p.x < b.x + b.width - 1 && p.y > b.y + 1 && p.y < b.y + b.height - 1);
+          if (hit !== -1) {
+            problems.push('edge runs through ' + groups[hit].textContent);
+            break;
+          }
+        }
+      }
+      if (check) check(svg, boxes, groups, problems);
+    }
+    cases.push({ name, problems });
+  }
+
+  expectFlowClear('flowchart:cycle-lr', [
+    'flowchart LR', 'fix("fix")', 'start(( ))', 'mode("mode（PdM）")', 'execute("execute")',
+    'review1("review")', 'review2("review")', 'done((( )))',
+    'start --> mode', 'mode --> execute', 'execute --> review1', 'review1 --> fix',
+    'fix ~~~ review1', 'fix --> review2', 'review2 --> done',
+  ].join('\n'), 7, 6, (svg, boxes, groups, problems) => {
+    const texts = textsOf(svg);
+    if (texts.join('|') !== 'fix|mode（PdM）|execute|review|review') problems.push('labels: ' + texts.join(' | '));
+    if (groups[6].querySelectorAll('circle').length !== 2) problems.push('end is not a double circle');
+    if (boxes[0].x < boxes[2].x + boxes[2].width) problems.push('fix is not next to the review it follows');
+    const middle = i => boxes[i].y + boxes[i].height / 2;
+    if (middle(1) >= middle(6)) problems.push('flow does not run from top left to bottom right');
+    if (Math.abs(middle(1) - middle(3)) > 0.5) problems.push('the opening chain is not straight');
+  });
+  expectFlowClear('flowchart:source-order', 'flowchart LR\nA --> B\nA --> C\nX --> Y\nX --> Z', 6, 4, (svg, boxes, groups, problems) => {
+    const y = Object.fromEntries(groups.map((g, i) => [g.textContent, boxes[i].y]));
+    if (!(y.B < y.C && y.C < y.Y && y.Y < y.Z)) problems.push('order: ' + JSON.stringify(y));
+  });
+  for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+    expectFlowClear('flowchart:branches-' + direction, [
+      'graph ' + direction, 'A[Start] -->|yes| B["B (x)<br/>two"]', 'A -- no --> C', 'B & C --> D ==> E', 'A --> E', 'E -.-> B', 'subgraph X', 'end',
+    ].join('\n'), 5, 7, (svg, boxes, groups, problems) => {
+      const texts = textsOf(svg);
+      for (const label of ['yes', 'no', 'B (x)two']) if (!texts.includes(label)) problems.push('missing ' + label);
+    });
+  }
 
   function expectSource(name, src) {
     const problems = [];
@@ -244,6 +307,7 @@
   }
 
   expectSource('other:sequence-no-note', 'sequenceDiagram\nA->>B: hi');
+  expectSource('flowchart:too-many-edges', 'flowchart TD\n' + Array(40).fill('A').join(' & ') + ' --> ' + Array(40).fill('B').join(' & '));
   expectSource('state:empty-no-note', 'stateDiagram-v2');
 
   {
